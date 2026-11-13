@@ -582,3 +582,15 @@ body.no-strip { --top-h: 50px; }
 input, textarea { caret-color: var(--accent); }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 4px; }
 @media (prefers-reduced-motion: reduce) { .live::before, .icon-btn.spin svg, .as-panel, #team { animation: none; } }
+
+/* Actu : recherche, sports, « Aussi sur » */
+.nw-search { width: 100%; margin-top: 12px; }
+.nw-sports { display: flex; gap: 6px; overflow-x: auto; margin: 10px -16px 0; padding: 0 16px 2px; scrollbar-width: none; }
+.nw-sports::-webkit-scrollbar { display: none; }
+.nw-sports button { flex: none; font: inherit; font-size: 13px; font-weight: 700; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text-2); cursor: pointer; }
+.nw-sports button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.nw-item { border-bottom: 1px solid var(--line); }
+.nw-item .nw-row { border-bottom: 0; }
+.nw-also { font-size: 12px; color: var(--text-3); padding: 0 0 12px; margin-top: -6px; }
+.nw-hero + .nw-also { margin-top: 8px; padding-bottom: 4px; }
+.nw-also a { color: var(--accent-text); font-weight: 700; text-decoration: none; }

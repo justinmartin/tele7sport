@@ -1,5 +1,6 @@
 // Actu sport : les flux RSS publics de quelques sites, rangés par sport (même principe que Le Fauteuil Rouge).
 // On ne garde que le titre, l'image, la date, un court extrait et le lien vers l'article.
+// Médias sportifs seulement, doublons entre médias regroupés (« Aussi sur… »).
 // Sports : soccer, basketball, rugby, football (US), hockey, tennis, cycling, auto (F1, endurance, rallye),
 // moto, hiver, handball, athletisme, natation, voile, golf, combat.
 const UA = 'Mozilla/5.0 (compatible; tele7sport/1.0; app perso ; github.com/justinmartin)';
@@ -25,12 +26,20 @@ const SOURCES = [
   { id: 'footmercato', name: 'Foot Mercato', color: '#00a651', ink: '#fff', feeds: [{ url: 'https://www.footmercato.net/flux-rss', sport: 'soccer' }] },
   { id: 'motorsport', name: 'Motorsport', color: '#ff3c00', ink: '#fff', feeds: [{ url: 'https://fr.motorsport.com/rss/all/news/', sport: null }] },
   { id: 'handnews', name: 'Handnews', color: '#2f6fb3', ink: '#fff', feeds: [{ url: 'https://www.handnews.fr/feed/', sport: 'handball' }] },
-  { id: 'ouestfrance', name: 'Ouest-France', color: '#e30613', ink: '#fff', feeds: [{ url: 'https://www.ouest-france.fr/rss/sport', sport: null }] },
+  { id: 'sofoot', name: 'So Foot', color: '#ffd400', ink: '#111', feeds: [{ url: 'https://www.sofoot.com/rss', sport: 'soccer' }] },
+  { id: 'velo101', name: 'Vélo 101', color: '#e2001a', ink: '#fff', feeds: [{ url: 'https://www.velo101.com/rss', sport: 'cycling' }] },
 ];
+// Seuls les médias sportifs, et seulement des liens vers leur propre site (pas de formulaire, de boutique…)
+const HOSTS = { lequipe: /(^|\.)lequipe\.fr$/, rmc: /^rmcsport\.bfmtv\.com$/, trashtalk: /(^|\.)trashtalk\.co$/, basketusa: /(^|\.)basketusa\.com$/,
+  rugbyrama: /(^|\.)rugbyrama\.fr$/, footmercato: /(^|\.)footmercato\.net$/, motorsport: /(^|\.)motorsport\.com$/, handnews: /(^|\.)handnews\.fr$/,
+  sofoot: /(^|\.)sofoot\.com$/, velo101: /(^|\.)velo101\.com$/, espn: /(^|\.)espn\.com$/ };
+const NOT_NEWS = /typeform|\/(boutique|shop|abonnement|jeux?|quiz)\b|pronostic|paris sportifs?|code promo|\bbonus\b|meilleures? cotes?|bookmaker/i;
+// Ordre de préférence quand plusieurs médias racontent la même chose
+const PRIORITY = ['lequipe', 'rmc', 'sofoot', 'rugbyrama', 'basketusa', 'trashtalk', 'footmercato', 'motorsport', 'velo101', 'handnews', 'espn'];
 // Actus d'ESPN par ligue (en anglais), sans blocage
 const ESPN = [['basketball/nba', 'basketball'], ['football/nfl', 'football'], ['hockey/nhl', 'hockey']];
 
-// Sources générales : le sport d'après l'adresse de l'article (Ouest-France, Motorsport)
+// Sources générales : le sport d'après l'adresse de l'article (Motorsport)
 const URL_SPORTS = [
   [/\/(football|foot)\//, 'soccer'], [/\/basket/, 'basketball'], [/\/rugby/, 'rugby'], [/\/tennis/, 'tennis'],
   [/\/cyclisme|\/velo/, 'cycling'], [/\/f1\/|formule-?1|\/wec\/|\/wrc\/|endurance|rallye|dakar/, 'auto'], [/\/motogp|\/moto/, 'moto'],
@@ -88,6 +97,46 @@ async function fetchEspn([path, sport]) {
   } catch (e) { return []; }
 }
 
+// ---- Doublons entre médias : même sport, moins de 36 h d'écart, et assez de mots importants en commun
+// (au moins 3, dont un nom propre du titre, et 40 % des mots du plus court). Ex. L'Équipe et RMC sur le même transfert.
+const STOP = new Set(('avec sans pour dans plus moins mais elle elles ils leur leurs nous vous cette sont etre avoir apres avant entre contre depuis '
+  + 'encore tout tous toute toutes comme quand alors fait faire veut deja tres bien match matchs saison equipe equipes premier premiere deux trois face '
+  + 'voici selon faut peut doit sera etait annonce officiel direct suivez video photos france francais heure chaine quelle regarder programme soir '
+  + 'nuit bleus the and for with from that this after their have will what about over into than').split(' '));
+const plain = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function words(a) {
+  const all = new Set((plain(`${a.title} ${a.excerpt.split(/\s+/).slice(0, 25).join(' ')}`).match(/[A-Za-z0-9]+/g) || [])
+    .map(w => w.toLowerCase()).filter(w => w.length > 3 && !STOP.has(w)));
+  const proper = new Set((plain(a.title).match(/[A-Za-z0-9]+/g) || []).filter(w => /^[A-Z]/.test(w) && w.length > 3 && !STOP.has(w.toLowerCase())).map(w => w.toLowerCase()));
+  return { all, proper };
+}
+function sameStory(x, y) {
+  const inter = [...x.all].filter(w => y.all.has(w));
+  if (inter.length < 3 || inter.length / Math.min(x.all.size, y.all.size) < 0.4) return false;
+  return [...x.proper].some(w => y.proper.has(w)) && inter.some(w => x.proper.has(w) || y.proper.has(w));
+}
+function dedupe(list) {
+  const W = list.map(words), t = list.map(a => new Date(a.date).getTime());
+  const used = new Set(), out = [];
+  list.forEach((a, i) => {
+    if (used.has(i)) return;
+    const grp = [i], srcs = new Set([a.source]);
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j];
+      if (used.has(j) || srcs.has(b.source) || b.sport !== a.sport || Math.abs(t[i] - t[j]) > 36 * 3600e3) continue;
+      if (grp.every(k => sameStory(W[k], W[j]))) { grp.push(j); srcs.add(b.source); }
+    }
+    grp.forEach(k => used.add(k));
+    // Article gardé : le média préféré ; les autres en « Aussi sur… », avec leur lien
+    const ranked = grp.map(k => list[k]).sort((p, q) => PRIORITY.indexOf(p.source) - PRIORITY.indexOf(q.source));
+    const main = { ...ranked[0], date: list[grp[0]].date };
+    if (!main.image) main.image = (ranked.find(r => r.image) || {}).image || '';
+    if (ranked.length > 1) main.also = ranked.slice(1).map(r => ({ source: r.source, url: r.url }));
+    out.push(main);
+  });
+  return out;
+}
+
 const key = t => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 60);
 
 async function news() {
@@ -96,11 +145,17 @@ async function news() {
   const seen = new Set();
   const all = lists.flat().filter(a => new Date(a.date).getTime() >= since && new Date(a.date).getTime() <= Date.now() + 3600e3)
     .sort((a, b) => b.date.localeCompare(a.date))
-    .filter(a => { const k = key(a.title); if (seen.has(a.url) || seen.has(k)) return false; seen.add(a.url); seen.add(k); return true; });
+    .filter(a => { const k = key(a.title); if (seen.has(a.url) || seen.has(k)) return false; seen.add(a.url); seen.add(k); return true; })
+    .filter(a => { try { return HOSTS[a.source] ? HOSTS[a.source].test(new URL(a.url).hostname) : true; } catch (e) { return false; } })
+    .filter(a => !NOT_NEWS.test(`${a.url} ${a.title}`));
   const sources = [...SOURCES.map(({ id, name, color, ink }) => ({ id, name, color, ink })), { id: 'espn', name: 'ESPN', color: '#cc0000', ink: '#fff' }];
   // Au plus 50 articles par sport : le foot ne doit pas chasser le ski ou la voile
+  // Image par défaut d'un média (le même logo sur des dizaines d'articles) : on la retire, mieux vaut pas d'image
+  const imgUse = {};
+  all.forEach(a => { if (a.image) imgUse[a.image] = (imgUse[a.image] || 0) + 1; });
+  all.forEach(a => { if (a.image && imgUse[a.image] >= 4) a.image = ''; });
   const count = {};
-  const articles = all.filter(a => (count[a.sport] = (count[a.sport] || 0) + 1) <= 50);
+  const articles = dedupe(all).filter(a => (count[a.sport] = (count[a.sport] || 0) + 1) <= 50);
   return { sources, articles };
 }
 

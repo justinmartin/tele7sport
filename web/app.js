@@ -659,6 +659,8 @@ function soloTable(lgId) {
 let newsData = read('t7s_news');
 let newsMode = 'mine';     // mine : mes sports et équipes | all : toute l'actu
 let newsLimit = 30;
+let newsSport = 'all';      // filtre par sport dans l'onglet Actu
+let newsQuery = '';         // recherche dans les titres et extraits
 const SOLO_SPORT = { tennis: 'tennis', cycling: 'cycling', hiver: 'hiver' };
 const SOLO_NEWS = { f1: 'auto', endurance: 'auto', dakar: 'auto', motogp: 'moto', mxgp: 'moto', supercross: 'moto', ufc: 'combat',
   handball: 'handball', athletisme: 'athletisme', natation: 'natation', voile: 'voile', golf: 'golf' };
@@ -710,34 +712,62 @@ function scored() {
     return { ...a, score, tagTeam: hit ? (hit.v[0].startsWith('équipe') ? hit.v[0].replace(/^équipe d(e |')/, '') : hit.v[1] || hit.v[0]) : '' };
   }).filter(a => (only ? a.sport === only : true));
 }
+const newsSrc = id => (newsData.sources || []).find(s => s.id === id) || { name: id, color: '#333', ink: '#fff' };
+const newsAlso = a => (a.also || []).length
+  ? `<div class="nw-also">Aussi sur ${a.also.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(newsSrc(x.source).name)}</a>`).join(', ')}</div>` : '';
 function newsCard(a, big) {
-  const src = (newsData.sources || []).find(s => s.id === a.source) || { name: a.source, color: '#333', ink: '#fff' };
+  const src = newsSrc(a.source);
   const meta = `<span class="nw-src" style="background:${src.color};color:${src.ink}">${esc(src.name)}</span><span class="nw-time">${ago(a.date)}</span>${a.tagTeam ? `<span class="nw-tag">${esc(shortName(a.tagTeam))}</span>` : ''}`;
   return big ? `<a class="nw-hero" href="${esc(a.url)}" target="_blank" rel="noopener">
-      ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : ''}<div class="nw-body"><div class="nw-meta">${meta}</div><h2>${esc(a.title)}</h2>${a.excerpt ? `<p>${esc(a.excerpt)}</p>` : ''}</div></a>`
-    : `<a class="nw-row" href="${esc(a.url)}" target="_blank" rel="noopener"><div><div class="nw-meta">${meta}</div><h3>${esc(a.title)}</h3></div>
-      ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : ''}</a>`;
+      ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : ''}<div class="nw-body"><div class="nw-meta">${meta}</div><h2>${esc(a.title)}</h2>${a.excerpt ? `<p>${esc(a.excerpt)}</p>` : ''}</div></a>${newsAlso(a)}`
+    : `<div class="nw-item"><a class="nw-row" href="${esc(a.url)}" target="_blank" rel="noopener"><div><div class="nw-meta">${meta}</div><h3>${esc(a.title)}</h3></div>
+      ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : ''}</a>${newsAlso(a)}</div>`;
 }
 function renderNews() {
   loadNews();
   let html = pageHead(filter !== 'all' ? `${NEWS_SPORT_LABELS[newsSportOf(filter)] || ''} · d'après le bandeau` : 'Tes sports et tes équipes', 'Actu');
   if (filter === 'all') html += `<div class="seg two">${[['mine', 'Pour toi'], ['all', 'Toute l\'actu']].map(([v, l]) => `<button type="button" class="${newsMode === v ? 'on' : ''}" data-newsmode="${v}">${l}</button>`).join('')}</div>`;
   if (!newsData) return html + `<p class="empty">${newsFailedAt ? 'Actu indisponible pour l\'instant, réessaie dans un moment.' : 'Chargement de l\'actu…'}</p>`;
-  const all = scored();
+  html += `<input class="search nw-search" type="search" placeholder="Chercher (Mbappé, Stade Toulousain, mercato…)" value="${esc(newsQuery)}" data-action="news-search" autocomplete="off">`;
+  // Sports : seulement ceux qui ont des articles (dans « Pour toi » : ceux de mes favoris)
+  if (filter === 'all') {
+    const base = newsMode === 'mine' ? scored().filter(a => a.score >= 1) : scored();
+    const sports = Object.keys(NEWS_SPORT_LABELS).filter(sp => base.some(a => a.sport === sp));
+    if (newsSport !== 'all' && !sports.includes(newsSport)) newsSport = 'all';
+    if (sports.length > 1) html += `<div class="nw-sports">${[['all', 'Tous'], ...sports.map(sp => [sp, NEWS_SPORT_LABELS[sp]])].map(([v, l]) =>
+      `<button type="button" class="${newsSport === v ? 'on' : ''}" data-newssport="${v}">${esc(l)}</button>`).join('')}</div>`;
+  }
+  return html + `<div id="nw-results">${newsResults()}</div>`;
+}
+
+function newsResults() {
+  const plainLow = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  let all = scored();
+  if (filter === 'all' && newsSport !== 'all') all = all.filter(a => a.sport === newsSport);
+  const credit = '<p class="note nw-credit">Titres, images et extraits des médias cités ; l\'article complet s\'ouvre chez eux. Un même sujet repris par plusieurs médias n\'apparaît qu\'une fois.</p>';
+  // Recherche : dans toute l'actu chargée, par date
+  const q = plainLow(newsQuery).trim();
+  if (q) {
+    const terms = q.split(/\s+/);
+    const hits = all.filter(a => { const t = plainLow(`${a.title} ${a.excerpt}`); return terms.every(w => t.includes(w)); });
+    if (!hits.length) return '<p class="empty">Aucun article ne correspond.</p>';
+    return `<p class="page-sub">${hits.length} article${hits.length > 1 ? 's' : ''}</p><div class="nw-list">${hits.slice(0, newsLimit).map(a => newsCard(a)).join('')}</div>`
+      + (hits.length > newsLimit ? '<button class="table-more" type="button" data-newsmore>Voir plus d\'articles</button>' : '') + credit;
+  }
   // « Pour toi » : tes équipes d'abord, puis tes compétitions, en deux sections ; « Toute l'actu » : tout, par date
   const mine = newsMode === 'mine' && filter === 'all';
   const teamsList = mine ? all.filter(a => a.score === 3) : all;
   const compsList = mine ? all.filter(a => a.score === 2) : [];
-  if (!teamsList.length && !compsList.length) return html + '<p class="empty">Pas d\'article récent pour tes favoris.</p>';
+  if (!teamsList.length && !compsList.length) return '<p class="empty">Pas d\'article récent pour tes favoris.</p>';
   const pool = teamsList.length ? teamsList : compsList;
   const hero = pool.find(a => a.image) || pool[0];
   const t = teamsList.filter(a => a !== hero), c = compsList.filter(a => a !== hero);
   const shownT = t.slice(0, newsLimit), shownC = c.slice(0, Math.max(newsLimit - shownT.length, 0));
   const titled = (title, list) => list.length ? `${title ? `<div class="section-title">${title}</div>` : ''}<div class="nw-list">${list.map(a => newsCard(a)).join('')}</div>` : '';
-  return html + (mine && teamsList.length ? '<div class="section-title">Tes équipes</div>' : '') + newsCard(hero, true)
+  return (mine && teamsList.length ? '<div class="section-title">Tes équipes</div>' : '') + newsCard(hero, true)
     + titled('', shownT) + titled(mine ? 'Tes compétitions' : '', shownC)
     + (t.length + c.length > newsLimit ? '<button class="table-more" type="button" data-newsmore>Voir plus d\'articles</button>' : '')
-    + '<p class="note nw-credit">Titres, images et extraits des sites cités ; l\'article complet s\'ouvre chez eux.</p>';
+    + credit;
 }
 
 function installTip() {
@@ -1571,7 +1601,9 @@ $('#view').addEventListener('click', ev => {
   if (jump) { selDay = jump.dataset.dayJump; calView = 'week'; render(); $('#cal-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   const nm = ev.target.closest('[data-newsmode]');
   if (nm) { newsMode = nm.dataset.newsmode; newsLimit = 30; render(); return; }
-  if (ev.target.closest('[data-newsmore]')) { newsLimit += 30; render(); return; }
+  const ns = ev.target.closest('[data-newssport]');
+  if (ns) { newsSport = ns.dataset.newssport; newsLimit = 30; render(); return; }
+  if (ev.target.closest('[data-newsmore]')) { newsLimit += 30; const r = $('#nw-results'); if (r) r.innerHTML = newsResults(); else render(); return; }
   const sv = ev.target.closest('[data-standview]');
   if (sv) { standView = sv.dataset.standview; render(); return; }
   const sl = ev.target.closest('[data-stand]');
@@ -1660,6 +1692,11 @@ $('#favs-body').addEventListener('submit', async ev => {
 });
 $('#cal').addEventListener('click', ev => { if (ev.target.closest('[data-close]') || ev.target.closest('.as-option')) setTimeout(closeCalSheet, 0); });
 $('#favs-body').addEventListener('change', ev => { if (ev.target.dataset.action === 'from') onFavAction(ev.target); });
+$('#view').addEventListener('input', ev => {
+  if (ev.target.dataset.action !== 'news-search') return;
+  newsQuery = ev.target.value; newsLimit = 30;
+  const r = $('#nw-results'); if (r) r.innerHTML = newsResults();
+});
 $('#favs-body').addEventListener('input', ev => {
   if (ev.target.dataset.action === 'team-search') { favQuery = ev.target.value; $('#team-results').innerHTML = teamResults(); return; }
   if (ev.target.dataset.action !== 'search') return;
