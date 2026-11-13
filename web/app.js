@@ -1189,12 +1189,16 @@ const espnUrl = (path, dates) => `/api/espn?path=${encodeURIComponent(path)}${da
 const ymd = d => d.toISOString().slice(0, 10).replace(/-/g, '');
 const ymdNY = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(d).replace(/-/g, '');
 
+// Rythme : toutes les 30 s pendant un match en cours, sinon toutes les minutes
+let liveTimer = null, liveAny = false;
+function scheduleLive() { clearTimeout(liveTimer); liveTimer = setTimeout(async () => { await pollLive(); scheduleLive(); }, liveAny ? 30000 : 60000); }
+
 async function pollLive() {
   if (!cat || document.visibilityState !== 'visible') return;
   const now = Date.now();
   const watch = cat.events.filter(e => e.st !== 'c' && e.eid && league(e.lg)?.espn && visible(e)
     && now >= new Date(e.ko) - 15 * 60e3 && now < new Date(e.ko).getTime() + 5 * 3600e3);
-  if (!watch.length) return;
+  if (!watch.length) { liveAny = false; return; }
   const byLeague = new Map();
   watch.forEach(e => {
     const d = new Date(e.ko);
@@ -1220,7 +1224,15 @@ async function pollLive() {
       });
     } catch (err) { /* hors-ligne : on garde l'état connu */ }
   })));
+  liveAny = cat.events.some(e => e.st === 'i');
   if (changed && $('#favs').hidden && $('#team').hidden) render();
+  // Fiche de match ouverte : son en-tête suit le score
+  if (changed && !$('#match').hidden && openMatchKey) {
+    const [lg, eid] = openMatchKey.split(':');
+    const e = cat.events.find(x => x.lg === lg && String(x.eid) === eid);
+    const head = $('#match-body > .hero');
+    if (e && head) head.outerHTML = matchHead(e);
+  }
 }
 
 // ---------------------------------------------------------------- fiche équipe
@@ -1400,7 +1412,9 @@ function matchDetails(e, data) {
   return html;
 }
 let matchToken = 0;
+let openMatchKey = null;
 async function openMatch(key) {
+  openMatchKey = key;
   const [lg, eid] = key.split(':');
   const e = cat.events.find(x => x.lg === lg && String(x.eid) === eid);
   if (!e) return;
@@ -1645,7 +1659,7 @@ $('#favs-body').addEventListener('input', ev => {
 DARK_MQ.addEventListener?.('change', () => render());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
 setInterval(() => { if ($('#favs').hidden && $('#team').hidden) render(); }, 60000);
-setInterval(pollLive, 60000);
+scheduleLive();
 
 render();
 load();
