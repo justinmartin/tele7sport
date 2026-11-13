@@ -97,6 +97,20 @@ async function logout(pseudo, token) {
   return { ok: true };
 }
 
+// Abonnement agenda : une clé propre au compte, mise dans le lien webcal. Elle ne donne accès qu'à la
+// liste des matchs (lecture seule) ; le serveur relit les favoris du compte à chaque mise à jour de l'agenda.
+async function calendarKey(pseudo, token) {
+  const { acc } = await authed(pseudo, token);
+  if (!acc.calKey) { acc.calKey = crypto.randomBytes(18).toString('base64url'); await save(acc); }
+  return { pseudo: acc.pseudo, key: acc.calKey };
+}
+async function calendarFavs(pseudoIn, key) {
+  const pseudo = normPseudo(pseudoIn);
+  const acc = PSEUDO_RE.test(pseudo) && typeof key === 'string' ? await load(pseudo) : null;
+  if (!acc || !acc.calKey || !same(acc.calKey, key)) return null;
+  return acc.data && acc.data.favs || null;
+}
+
 // Suppression définitive : il faut le mot de passe, pas seulement la session
 async function remove(pseudoIn, password) {
   await login(pseudoIn, password);
@@ -104,4 +118,4 @@ async function remove(pseudoIn, password) {
   return { ok: true };
 }
 
-module.exports = { signup, login, pull, push, logout, remove, AccountError };
+module.exports = { signup, login, pull, push, logout, remove, calendarKey, calendarFavs, AccountError };

@@ -1,6 +1,7 @@
 // Agenda .ics : un match (?e=<compétition>:<id ESPN>) ou l'abonnement à tous les matchs de
-// mes favoris (?f=<favoris encodés>), que l'app de calendrier relit toute seule.
-const { APP_URL, loadCatalog, makeView, decodeFavs, addDays } = require('./_lib/core');
+// mes favoris, que l'app de calendrier relit toute seule : lié au compte (?u=<pseudo>&k=<clé>, suit les
+// favoris quand ils changent) ou avec les favoris dans le lien (?f=<favoris encodés>, sans compte).
+const { APP_URL, loadCatalog, makeView, decodeFavs, addDays, cleanFavs } = require('./_lib/core');
 
 const DURATION_H = { soccer: 2, rugby: 2, basketball: 2.5, hockey: 3, football: 3.5 };
 const stamp = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
@@ -58,7 +59,11 @@ module.exports = async (req, res) => {
     lines.push(...matchEvent(cat, view, e));
     filename = 'match.ics';
   } else {
-    const favs = decodeFavs(req.query.f);
+    let favs = null;
+    if (req.query.u && req.query.k) {
+      try { favs = cleanFavs(await require('./_lib/accounts').calendarFavs(req.query.u, String(req.query.k))); } catch (err) { favs = null; }
+      if (!favs) { res.status(404).send('Abonnement introuvable'); return; }
+    } else favs = decodeFavs(req.query.f);
     if (!favs) { res.status(400).send('Favoris manquants'); return; }
     const view = makeView(cat, favs);
     lines.push('X-WR-CALNAME:Télé7Sport', 'X-WR-TIMEZONE:Europe/Paris',

@@ -1075,6 +1075,7 @@ function compactFavs() {
     if (f.teams?.length) o.teams = f.teams;
     if (f.names?.length) o.names = f.names;
     if (f.finals) o.finals = true;
+    if (f.from) o.from = f.from;
     return o;
   }), cycling: favs.cycling };
 }
@@ -1107,9 +1108,19 @@ function addMatchToCalendar(key) {
   ]);
 }
 
-function subscribeCalendar() {
-  const feed = `${location.host}/api/ics?f=${b64url(JSON.stringify(compactFavs()))}`;
-  openCalSheet('Mes matchs dans mon agenda', 'Un agenda « Télé7Sport » avec les matchs de tes favoris actuels, mis à jour tout seul.', [
+// Avec un compte : lien lié au compte, qui suit les favoris quand ils changent (le serveur les relit).
+// Sans compte : les favoris actuels sont écrits dans le lien.
+async function subscribeCalendar() {
+  let feed = `${location.host}/api/ics?f=${b64url(JSON.stringify(compactFavs()))}`;
+  let sub = 'Un agenda « Télé7Sport » avec les matchs de tes favoris actuels. Connecte-toi pour un lien qui suit aussi tes changements de favoris.';
+  if (account) {
+    try {
+      const { pseudo, key } = await accountApi({ action: 'calendar', pseudo: account.pseudo, token: account.token });
+      feed = `${location.host}/api/ics?u=${encodeURIComponent(pseudo)}&k=${encodeURIComponent(key)}`;
+      sub = 'Un agenda « Télé7Sport » lié à ton compte : nouveaux matchs, horaires, chaînes et changements de favoris s\'y mettent à jour tout seuls.';
+    } catch (e) { /* hors-ligne ou session expirée : lien avec les favoris actuels */ }
+  }
+  openCalSheet('Mes matchs dans mon agenda', sub, [
     ['Calendrier Apple', `webcal://${feed}`],
     ['Google Agenda', `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(`webcal://${feed}`)}`, 'Sur ordinateur, puis visible sur le téléphone'],
     ['Outlook', `https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(`https://${feed}`)}&name=${encodeURIComponent('Télé7Sport')}`],

@@ -1,5 +1,6 @@
 // Compte et synchronisation : POST /api/account { action, pseudo, password | token, data }
 //   signup / login → { pseudo, token, data } · pull → { data } · push → { ok } · logout → { ok } · delete (mot de passe) → { ok }
+//   calendar → { pseudo, key } : clé de l'abonnement agenda lié au compte (/api/ics?u=&k=)
 const acc = require('./_lib/accounts');
 
 module.exports = async (req, res) => {
@@ -14,6 +15,7 @@ module.exports = async (req, res) => {
       : b.action === 'push' ? await acc.push(b.pseudo, b.token, b.data)
       : b.action === 'logout' ? await acc.logout(b.pseudo, b.token)
       : b.action === 'delete' ? await acc.remove(b.pseudo, b.password)
+      : b.action === 'calendar' ? await acc.calendarKey(b.pseudo, b.token)
       : null;
     if (!out) return res.status(400).json({ error: 'Action inconnue' });
     return res.status(200).json(out);
