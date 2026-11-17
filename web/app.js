@@ -1539,6 +1539,122 @@ function matchExtras(e, data) {
   return html;
 }
 
+// ---- Compositions sur le terrain (foot : d'après la formation ; rugby : d'après les numéros), une équipe à la fois
+const lastName = n => { const parts = String(n || '').trim().split(/\s+/); return parts.length > 1 ? parts.slice(1).join(' ') : parts[0] || ''; };
+// Profondeur d'un poste de foot (0 = gardien … 4 = attaquant) et côté (-1 gauche, 1 droite)
+function soccerDepth(pos) {
+  const p = String(pos || '').toUpperCase().replace(/-[LR]$/, '');
+  if (p === 'G' || p === 'GK') return 0;
+  if (/^(CD|CB|D|SW|LB|RB|LCB|RCB)$/.test(p)) return 1;
+  if (/WB$/.test(p)) return 1.5;
+  if (/^(DM|CDM|LDM|RDM)$/.test(p)) return 2;
+  if (/^(CM|LM|RM|M|LCM|RCM)$/.test(p)) return 2.5;
+  if (/AM$/.test(p)) return 3;
+  if (/^(LW|RW|W)$/.test(p)) return 3.5;
+  return 4;  // F, CF, ST, S…
+}
+function soccerSide(pos) {
+  const p = String(pos || '').toUpperCase();
+  if (/^L(M|B|W|WB|F)$/.test(p)) return -2;   // couloir gauche
+  if (/^R(M|B|W|WB|F)$/.test(p)) return 2;    // couloir droit
+  if (/-L$/.test(p) || /^L/.test(p)) return -1;
+  if (/-R$/.test(p) || /^R/.test(p)) return 1;
+  return 0;
+}
+function playerDot(p, x, y) {
+  const flags = `${p.subbedOut ? '<em class="out">⇣</em>' : ''}`;
+  return `<div class="pl" style="left:${x}%;top:${y}%"><b>${esc(p.jersey || '')}${flags}</b><span>${esc(lastName(p.athlete?.displayName))}</span></div>`;
+}
+function soccerPitch(r) {
+  const xi = (r.roster || []).filter(p => p.starter);
+  if (xi.length !== 11) return '';
+  const lines = String(r.formation || '').split('-').map(Number).filter(n => n > 0);
+  const gk = xi.find(p => soccerDepth(p.position?.abbreviation) === 0) || xi[0];
+  const rest = xi.filter(p => p !== gk).sort((a, b) => soccerDepth(a.position?.abbreviation) - soccerDepth(b.position?.abbreviation)
+    || (Math.abs(soccerSide(b.position?.abbreviation)) - Math.abs(soccerSide(a.position?.abbreviation))) || (+a.formationPlace - +b.formationPlace));
+  const rows = [];
+  if (lines.reduce((a, b) => a + b, 0) === 10) { let i = 0; lines.forEach(n => { rows.push(rest.slice(i, i + n)); i += n; }); }
+  else [1, 1.5, 2, 2.5, 3, 3.5, 4].forEach(d => { const g = rest.filter(p => soccerDepth(p.position?.abbreviation) === d); if (g.length) rows.push(g); });
+  let html = playerDot(gk, 50, 91);
+  rows.forEach((row, ri) => {
+    const y = 76 - ri * (66 / Math.max(1, rows.length - 1 || 1));
+    // gauche → droite : côté, puis ordre de la formation
+    row.sort((a, b) => soccerSide(a.position?.abbreviation) - soccerSide(b.position?.abbreviation) || (+b.formationPlace - +a.formationPlace));
+    row.forEach((p, i) => html += playerDot(p, (100 * (i + 1)) / (row.length + 1), rows.length === 1 ? 45 : y));
+  });
+  return html;
+}
+// Rugby : 1-3 première ligne, 4-5 deuxième, 6-8 troisième, 9-10 charnière, 11-14 lignes arrières, 15 arrière
+const RUGBY_SPOTS = { 1: [22, 10], 2: [50, 10], 3: [78, 10], 4: [36, 22], 5: [64, 22], 6: [18, 33], 8: [50, 36], 7: [82, 33],
+  9: [40, 50], 10: [62, 58], 12: [42, 70], 13: [64, 72], 11: [12, 74], 14: [88, 74], 15: [50, 88] };
+function rugbyPitch(r) {
+  const xi = (r.roster || []).filter(p => RUGBY_SPOTS[+p.jersey]);
+  if (xi.length < 13) return '';
+  return xi.map(p => { const [x, y] = RUGBY_SPOTS[+p.jersey]; return playerDot(p, x, y); }).join('');
+}
+// Basket : le cinq de départ sur un demi-terrain (poste ESPN : G, F ou C), points marqués sous le nom
+const COURT_SPOTS = { PG: [50, 20], SG: [83, 36], SF: [17, 36], PF: [70, 68], C: [32, 72] };
+const COURT_PREF = { C: ['C', 'PF', 'SF', 'SG', 'PG'], F: ['SF', 'PF', 'SG', 'C', 'PG'], G: ['PG', 'SG', 'SF', 'PF', 'C'] };
+function basketLineups(e, data) {
+  const box = data.boxscore?.players || [];
+  if (box.length !== 2) return '';
+  const comps = data.header?.competitions?.[0]?.competitors || [];
+  const sideOf = t => comps.find(c => String(c.team?.id) === String(t.team?.id))?.homeAway;
+  const teams = [...box].sort((a, b) => (sideOf(a) === 'away' ? -1 : 1) - (sideOf(b) === 'away' ? -1 : 1));  // à l'américaine : visiteurs d'abord
+  const panels = teams.map(t => {
+    const st = t.statistics?.[0] || {};
+    const names = st.names || st.labels || [];
+    const iPts = names.indexOf('PTS'), iMin = names.indexOf('MIN');
+    const ath = st.athletes || [];
+    const five = ath.filter(a => a.starter);
+    if (five.length !== 5) return null;
+    // Attribution des places : pivots, puis ailiers, puis arrières, chacun à sa place préférée encore libre
+    const taken = new Set(), spot = new Map();
+    ['C', 'F', 'G'].forEach(role => five.filter(a => (a.athlete?.position?.abbreviation || 'G').replace(/[^GFC]/g, '').slice(-1) === role || (!/[GFC]/.test(a.athlete?.position?.abbreviation || '') && role === 'G'))
+      .forEach(a => { const k = COURT_PREF[role].find(x => !taken.has(x)); taken.add(k); spot.set(a, k); }));
+    five.forEach(a => { if (!spot.has(a)) { const k = Object.keys(COURT_SPOTS).find(x => !taken.has(x)); taken.add(k); spot.set(a, k); } });
+    const pts = a => (iPts >= 0 && a.stats?.[iPts] && a.stats[iPts] !== '--') ? `${a.stats[iPts]} pts` : '';
+    const dots = five.map(a => { const [x, y] = COURT_SPOTS[spot.get(a)];
+      return `<div class="pl" style="left:${x}%;top:${y}%"><b>${esc(a.athlete?.jersey || '')}</b><span>${esc(lastName(a.athlete?.displayName))}</span>${pts(a) ? `<small>${pts(a)}</small>` : ''}</div>`; }).join('');
+    const bench = ath.filter(a => !a.starter && !a.didNotPlay && iMin >= 0 && parseInt(a.stats?.[iMin], 10) > 0)
+      .map(a => `<span>${esc(a.athlete?.jersey || '')} ${esc(a.athlete?.displayName || '')}${pts(a) ? ` · ${pts(a)}` : ''}</span>`).join('');
+    return { name: shortName(t.team?.displayName || ''), dots, bench };
+  });
+  if (panels.some(p => !p)) return '';
+  const court = `<svg class="court-lines" viewBox="0 0 100 94" preserveAspectRatio="none" aria-hidden="true">
+    <rect x="2" y="2" width="96" height="90" fill="none"/><rect x="34" y="57" width="32" height="35" fill="rgba(0,0,0,.08)"/>
+    <path d="M34 57 A16 16 0 0 1 66 57" fill="none"/><path d="M8 92 V78 A42 42 0 0 1 92 78 V92" fill="none"/>
+    <circle cx="50" cy="86" r="2" fill="none"/><line x1="44" y1="89" x2="56" y2="89"/><path d="M38 2 A12 12 0 0 0 62 2" fill="none"/></svg>`;
+  return `<div class="section-title">Cinq de départ</div>
+    <div class="xi-toggle" role="tablist">${panels.map((p, i) => `<button type="button" class="${i ? '' : 'on'}" data-xi="${i}">${esc(p.name)}</button>`).join('')}</div>
+    ${panels.map((p, i) => `<div class="xi-wrap" data-xi-panel="${i}"${i ? ' hidden' : ''}><div class="pitch basketball">${court}${p.dots}</div>
+      ${p.bench ? `<div class="card mi-card mi-bench"><small>Entrés en jeu</small>${p.bench}</div>` : ''}</div>`).join('')}`;
+}
+
+function lineupsHtml(e, data) {
+  const sport = league(e.lg).sport;
+  if (sport === 'basketball') return basketLineups(e, data);
+  const rosters = (data.rosters || []).filter(r => (r.roster || []).length);
+  if (rosters.length !== 2) return '';
+  const [lk, rk] = US_SPORTS.has(sport) ? ['away', 'home'] : ['home', 'away'];
+  rosters.sort((a, b) => (a.homeAway === lk ? -1 : 1) - (b.homeAway === lk ? -1 : 1));
+  const pitches = rosters.map(r => (sport === 'rugby' ? rugbyPitch(r) : sport === 'soccer' ? soccerPitch(r) : ''));
+  if (pitches.some(x => !x)) {
+    // Pas de placement possible : liste des titulaires, comme avant
+    const list = rosters.filter(r => r.roster.some(p => p.starter));
+    return list.length === 2 ? `<div class="section-title">Compositions</div><div class="card mi-card mi-xi">${list.map(r => `<div><b>${esc(shortName(r.team?.displayName || ''))}</b>${(r.formation ? `<small>${esc(r.formation)}</small>` : '')}
+      ${r.roster.filter(p => p.starter).map(p => `<span>${esc(p.jersey || '')} ${esc(p.athlete?.displayName || '')}</span>`).join('')}</div>`).join('')}</div>` : '';
+  }
+  const bench = r => (r.roster || []).filter(p => (sport === 'rugby' ? +p.jersey > 15 : !p.starter))
+    .filter(p => sport === 'rugby' || p.subbedIn).map(p => `<span>${esc(p.jersey || '')} ${esc(p.athlete?.displayName || '')}</span>`).join('');
+  return `<div class="section-title">Compositions</div>
+    <div class="xi-toggle" role="tablist">${rosters.map((r, i) => `<button type="button" class="${i ? '' : 'on'}" data-xi="${i}">${esc(shortName(r.team?.displayName || ''))}${r.formation ? `<small>${esc(r.formation)}</small>` : ''}</button>`).join('')}</div>
+    ${rosters.map((r, i) => `<div class="xi-wrap" data-xi-panel="${i}"${i ? ' hidden' : ''}>
+      <div class="pitch ${sport}">${pitches[i]}</div>
+      ${bench(r) ? `<div class="card mi-card mi-bench"><small>${sport === 'rugby' ? 'Remplaçants' : 'Entrés en jeu'}</small>${bench(r)}</div>` : ''}
+    </div>`).join('')}`;
+}
+
 function matchDetails(e, data) {
   if (!data) return '';
   let html = matchExtras(e, data);
@@ -1551,9 +1667,7 @@ function matchDetails(e, data) {
   const leaders = (data.leaders || []).filter(t => t.leaders?.length);
   if (leaders.length) html += `<div class="section-title">Meilleurs joueurs</div><div class="card mi-card">${leaders.map(t => `<div class="mi-lead"><b>${esc(shortName(t.team?.displayName || ''))}</b>${t.leaders.slice(0, 3).map(c => {
     const p = c.leaders?.[0]; return p ? `<span>${esc(c.displayName)} : ${esc(p.athlete?.displayName || '')} (${esc(p.displayValue)})</span>` : ''; }).join('')}</div>`).join('')}</div>`;
-  const rosters = (data.rosters || []).filter(r => (r.roster || []).some(p => p.starter));
-  if (rosters.length === 2) html += `<div class="section-title">Compositions</div><div class="card mi-card mi-xi">${rosters.map(r => `<div><b>${esc(shortName(r.team?.displayName || ''))}</b>${(r.formation ? `<small>${esc(r.formation)}</small>` : '')}
-    ${r.roster.filter(p => p.starter).map(p => `<span>${esc(p.jersey || '')} ${esc(p.athlete?.displayName || '')}</span>`).join('')}</div>`).join('')}</div>`;
+  html += lineupsHtml(e, data);
   return html;
 }
 let matchToken = 0;
@@ -1761,6 +1875,14 @@ $('#account-body').addEventListener('click', ev => {
 $('#account-body').addEventListener('submit', ev => { ev.preventDefault(); authSubmit(ev.target); });
 $('#close-favs').addEventListener('click', closeFavs);
 $('#close-team').addEventListener('click', closeTeam);
+// Compositions : bascule d'une équipe à l'autre
+$('#match-body').addEventListener('click', ev => {
+  const xi = ev.target.closest('[data-xi]');
+  if (!xi) return;
+  const box = $('#match-body');
+  box.querySelectorAll('[data-xi]').forEach(b => b.classList.toggle('on', b === xi));
+  box.querySelectorAll('[data-xi-panel]').forEach(p => { p.hidden = p.dataset.xiPanel !== xi.dataset.xi; });
+});
 $('#close-match').addEventListener('click', closeMatch);
 $('#match-body').addEventListener('click', ev => {
   const c = ev.target.closest('[data-cal]');
