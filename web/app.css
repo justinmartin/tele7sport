@@ -766,3 +766,4 @@ body.has-ticker.no-strip { --top-h: 113px; }
 .ms-name b { font-size: 17px; }
 .ms-score { font-size: 27px; margin-right: 6px; }
 .ms-status { min-width: 70px; }
+.pl-bio { font-size: 14px; line-height: 1.55; margin: 8px 0 4px; }

@@ -1857,9 +1857,15 @@ async function openPlayer(lg, id) {
     const pts = glStats?.labels ? glStats.labels.map((l, j) => [l, line[j]]).filter(([l]) => ['PTS', 'REB', 'AST', 'G', 'A'].includes(l)).map(([l, v]) => `${v} ${BOX_FR[l] || l}`).join(' · ') : '';
     return `<div class="pl-log"><span>${esc(g.gameDate ? new Date(g.gameDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '')}</span><span>${g.atVs === '@' ? 'à' : 'vs'} ${esc(g.opponent?.abbreviation || g.opponent?.displayName || '')}</span><b class="${g.gameResult === 'W' ? 'w' : g.gameResult === 'L' ? 'l' : ''}">${esc(g.gameResult === 'W' ? 'V' : g.gameResult === 'L' ? 'D' : g.gameResult || '')} ${esc(g.score || '')}</b><small>${esc(pts)}</small></div>`;
   }).join('');
+  let extra = null;
+  if (['soccer', 'rugby'].includes(L.sport) && a.displayName) {
+    extra = await fetch(`/api/photos?s=${L.sport}&full=1&n=${encodeURIComponent(a.displayName)}`).then(r => r.ok ? r.json() : {}).then(x => x[a.displayName]).catch(() => null);
+    if (extra?.img && !headshot(a)) a.headshot = { href: extra.img };
+  }
+  const bioHtml = extra?.bio ? `<div class="section-title">Biographie</div><div class="card mi-card"><p class="pl-bio">${esc(extra.bio)}</p><p class="note">Source : TheSportsDB${/[a-z]/.test(extra.bio) && !/[éèàç]/.test(extra.bio) ? ' (en anglais)' : ''}.</p></div>` : '';
   body.innerHTML = `<section class="pl-hero box${fieldOf(lg)}">${athletePic(a, 'lg')}<div><h2 id="player-title">${esc(a.displayName || '')}</h2>
       <div class="pl-sub">${a.jersey ? `#${esc(a.jersey)} · ` : ''}${esc(a.team?.displayName || L.label)}</div><div class="pl-facts">${facts}</div></div></section>
-    ${statsTable}${logs ? `<div class="section-title">Derniers matchs</div><div class="card mi-card">${logs}</div>` : ''}`;
+    ${statsTable}${logs ? `<div class="section-title">Derniers matchs</div><div class="card mi-card">${logs}</div>` : ''}${bioHtml}`;
 }
 function closePlayer() {
   $('#player').hidden = true;
@@ -1875,10 +1881,17 @@ async function openMatch(key) {
   if (!e) return;
   const token = ++matchToken;
   const body = $('#match-body');
-  body.innerHTML = matchHead(e) + matchInfo(e) + (league(lg).espn ? '<p class="empty small">Chargement des détails…</p>' : '');
+  body.innerHTML = matchHead(e) + matchInfo(e) + (league(lg).espn || lg === 'euroleague' ? '<p class="empty small">Chargement des détails…</p>' : '');
   body.scrollTop = 0;
   $('#match').classList.remove('head-hidden');
   $('#match').hidden = false; document.body.classList.add('sheet-open');
+  if (lg === 'euroleague' && /_(\d+)$/.test(eid) && (e.st === 'c' || e.st === 'i' || liveState(e) !== 'upcoming')) {
+    const d = await fetch(`/api/el?path=games/${/_(\d+)$/.exec(eid)[1]}/stats`).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (token !== matchToken || $('#match').hidden) return;
+    const html = d ? elMatchDetails(e, d) : '';
+    if (html) body.innerHTML = matchHead(e) + html;
+    return;
+  }
   if (!league(lg).espn) return;
   const data = await fetch(espnUrl(`${league(lg).espn}/summary`) + `&event=${encodeURIComponent(eid)}`).then(r => r.ok ? r.json() : null).catch(() => null);
   if (token !== matchToken || $('#match').hidden) return;
@@ -1933,11 +1946,26 @@ const TEAM_STATS = {
   hockey: [['avgGoals', 'Buts / match'], ['avgGoalsAgainst', 'Encaissés / match'], ['powerPlayPct', 'Supériorité', '%'], ['penaltyKillPct', 'Infériorité', '%'], ['avgShots', 'Tirs / match']],
   football: [['totalPointsPerGame', 'Points / match'], ['yardsPerGame', 'Yards / match'], ['passingYardsPerGame', 'Passe / match'], ['rushingYardsPerGame', 'Course / match'], ['totalTakeaways', 'Ballons récupérés']],
 };
+// Photos des joueurs de foot et de rugby (TheSportsDB) posées après coup sur les lignes qui n'en ont pas
+async function fillPhotos(root, sport, names) {
+  if (!['soccer', 'rugby'].includes(sport) || !names.length) return;
+  const got = await fetch(`/api/photos?s=${sport}&n=${encodeURIComponent(names.slice(0, 30).join('|'))}`).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+  root.querySelectorAll('[data-pname]').forEach(el => {
+    const g = got[el.dataset.pname], ph = el.querySelector('.ph.none');
+    if (g?.img && ph) ph.outerHTML = `<img class="ph sm" src="${esc(g.img)}" alt="" loading="lazy">`;
+  });
+}
+const parseLeaderValue = v => (/(Goals|Assists|Buts|Passes)\s*:\s*(\d+)/i.exec(v || '') || [])[2] || v;
+
 async function loadTeamExtras(lg, id, token) {
   const L = league(lg);
+  if (lg === 'euroleague') return loadElTeam(id, token);
   if (!L?.espn) return;
   const get = path => fetch(espnUrl(`${L.espn}/teams/${id}/${path}`)).then(r => r.ok ? r.json() : null).catch(() => null);
-  const [roster, stats, leaders] = await Promise.all([get('roster'), get('statistics'), ['basketball', 'hockey', 'football'].includes(L.sport) ? get('leaders') : null]);
+  const lgGet = path => fetch(espnUrl(`${L.espn}/${path}`)).then(r => r.ok ? r.json() : null).catch(() => null);
+  const euro = ['soccer', 'rugby'].includes(L.sport);
+  const [roster, stats, leaders, standings, lgStats] = await Promise.all([get('roster'), get('statistics'), ['basketball', 'hockey', 'football'].includes(L.sport) ? get('leaders') : null,
+    euro ? lgGet('standings') : null, L.sport === 'soccer' ? lgGet('statistics') : null]);
   if (token !== teamToken || $('#team').hidden) return;
   const box = $('#team-extra');
   if (!box) return;
@@ -1950,6 +1978,28 @@ async function loadTeamExtras(lg, id, token) {
   const all = (stats?.results?.stats?.categories || []).flatMap(c => c.stats || []);
   const picked = (TEAM_STATS[L.sport] || []).map(([n, fr, pct]) => { const x = all.find(v => v.name === n); return x ? `<div class="ts"><b>${esc(x.displayValue)}${pct && !/%/.test(x.displayValue) ? ' %' : ''}</b><small>${fr}</small></div>` : ''; }).filter(Boolean);
   if (picked.length) html += `<div class="section-title">Stats de la saison</div><div class="card ts-grid">${picked.join('')}</div>`;
+  // Foot et rugby : le bilan du classement détaillé (buts ou points pour et contre)
+  if (euro && standings) {
+    const groups = standings.children || [standings];
+    const entry = groups.flatMap(g => g.standings?.entries || []).find(x => String(x.team?.id) === String(id));
+    if (entry) {
+      const v = n => entry.stats.find(x => x.name === n)?.displayValue;
+      const pf = L.sport === 'soccer' ? 'Buts marqués' : 'Points marqués', pa = L.sport === 'soccer' ? 'Buts encaissés' : 'Points encaissés';
+      const cells = [[v('rank') ? `${v('rank')}${v('rank') === '1' ? 'er' : 'e'}` : '', 'Classement'], [v('points'), 'Points'], [v('gamesPlayed'), 'Matchs'],
+        [[v('wins'), v('ties'), v('losses')].filter(x => x != null).join('-'), L.sport === 'soccer' ? 'V-N-D' : 'V-N-D'], [v('pointsFor'), pf], [v('pointsAgainst'), pa], [v('pointDifferential'), 'Différence']]
+        .filter(([x]) => x).map(([x, l]) => `<div class="ts"><b>${esc(x)}</b><small>${l}</small></div>`);
+      if (cells.length) html += `<div class="section-title">Saison</div><div class="card ts-grid">${cells.join('')}</div>`;
+    }
+  }
+  // Foot : meilleurs buteurs et passeurs du championnat, pour cette équipe
+  if (lgStats?.stats) {
+    const rows = [['goalsLeaders', 'Buts'], ['assistsLeaders', 'Passes décisives']].flatMap(([n, label]) => {
+      const c = lgStats.stats.find(x => x.name === n);
+      return (c?.leaders || []).filter(l => String(l.athlete?.team?.id) === String(id)).slice(0, 3)
+        .map(l => `<div class="ld-row" data-athlete="${esc(l.athlete?.id || '')}" data-pname="${esc(l.athlete?.displayName || '')}">${athletePic(l.athlete)}<span><small>${label}</small>${esc(l.athlete?.displayName || '')}</span><b>${esc(parseLeaderValue(l.displayValue))}</b></div>`);
+    });
+    if (rows.length) html += `<div class="section-title">Meilleurs buteurs et passeurs</div><div class="card mi-card">${rows.join('')}</div>`;
+  }
   // Meilleurs joueurs (API core : une référence par joueur, rapprochée de l'effectif pour le nom et la photo)
   const cats = (leaders?.categories || []).filter(c => c.leaders?.length && !/offensive|defensive/i.test(c.displayName || c.name || '')).slice(0, 4);
   const leadRows = cats.map(c => {
@@ -1959,11 +2009,72 @@ async function loadTeamExtras(lg, id, token) {
   if (leadRows.length) html += `<div class="section-title">Meilleurs joueurs</div><div class="card mi-card">${leadRows.join('')}</div>`;
   if (players.length) {
     players.sort((a, b) => (+a.jersey || 99) - (+b.jersey || 99));
-    html += `<div class="section-title">Effectif · ${players.length} joueurs</div><div class="card roster">${players.map(p => `<div class="ro" data-athlete="${esc(p.id)}">${athletePic(p)}
+    html += `<div class="section-title">Effectif · ${players.length} joueurs</div><div class="card roster">${players.map(p => `<div class="ro" data-athlete="${esc(p.id)}" data-pname="${esc(p.displayName)}">${athletePic(p)}
       <span class="ro-name"><b>${esc(p.displayName)}</b><small>${[posFr(lg, p.position), p.age ? p.age + ' ans' : '', cm(p)].filter(Boolean).map(esc).join(' · ')}</small></span>
       <span class="ro-num">${p.jersey ? '#' + esc(p.jersey) : ''}</span></div>`).join('')}</div><p class="note">Touche un joueur pour voir sa fiche.</p>`;
   }
   box.innerHTML = html;
+  if (euro) fillPhotos(box, L.sport, [...new Set([...box.querySelectorAll('[data-pname]')].filter(el => el.querySelector('.ph.none')).map(el => el.dataset.pname))]);
+}
+
+// ---- EuroLeague (API officielle) : effectif avec photos, fiche joueur, feuille de match
+let elPeople = new Map();
+const elName = n => String(n || '').split(',').map(x => x.trim()).reverse().join(' ').toLowerCase().replace(/(^|[\s'-])\S/g, m => m.toUpperCase());
+const ageOf = d => { if (!d) return ''; const b = new Date(d), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a; };
+const EL_POS = { Guard: 'Arrière', Forward: 'Ailier', Center: 'Pivot' };
+async function loadElTeam(code, token) {
+  const list = await fetch(`/api/el?path=clubs/${encodeURIComponent(code)}/people`).then(r => r.ok ? r.json() : []).catch(() => []);
+  if (token !== teamToken || $('#team').hidden) return;
+  const players = (Array.isArray(list) ? list : []).filter(x => x.type === 'J' && x.active !== false).sort((a, b) => (+a.dorsal || 99) - (+b.dorsal || 99));
+  const box = $('#team-extra');
+  if (!box || !players.length) return;
+  players.forEach(x => elPeople.set(x.person.code, x));
+  box.innerHTML = `<div class="section-title">Effectif · ${players.length} joueurs</div><div class="card roster">${players.map(x => {
+    const p = x.person, img = x.images?.headshot || p.images?.headshot;
+    return `<div class="ro" data-elp="${esc(p.code)}">${img ? `<img class="ph sm" src="${esc(img)}" alt="" loading="lazy">` : `<span class="ph sm none">${esc(x.dorsal || '')}</span>`}
+      <span class="ro-name"><b>${esc(elName(p.name))}</b><small>${[EL_POS[x.positionName] || x.positionName, ageOf(p.birthDate) ? ageOf(p.birthDate) + ' ans' : '', p.height ? p.height + ' cm' : '', p.country?.name].filter(Boolean).map(esc).join(' · ')}</small></span>
+      <span class="ro-num">${x.dorsal ? '#' + esc(x.dorsal) : ''}</span></div>`;
+  }).join('')}</div><p class="note">Effectif et photos : EuroLeague.</p>`;
+}
+function openElPlayer(code) {
+  const x = elPeople.get(code);
+  if (!x) return;
+  const p = x.person, img = x.images?.headshot || p.images?.headshot;
+  $('#player').hidden = false; document.body.classList.add('sheet-open');
+  const facts = [EL_POS[x.positionName] || x.positionName, ageOf(p.birthDate) ? ageOf(p.birthDate) + ' ans' : '', p.height ? p.height + ' cm' : '', p.weight ? p.weight + ' kg' : '', p.country?.name, x.lastTeam ? `Avant : ${elName(x.lastTeam)}` : '']
+    .filter(Boolean).map(f => `<span>${esc(f)}</span>`).join('');
+  $('#player-body').innerHTML = `<section class="pl-hero">${img ? `<img class="ph lg" src="${esc(img)}" alt="">` : `<span class="ph lg none">${esc(x.dorsal || '')}</span>`}<div><h2 id="player-title">${esc(elName(p.name))}</h2>
+    <div class="pl-sub">${x.dorsal ? `#${esc(x.dorsal)} · ` : ''}${esc(x.club?.name || 'EuroLeague')}</div><div class="pl-facts">${facts}</div></div></section>`;
+  $('#player-body').scrollTop = 0;
+}
+function elMatchDetails(e, d) {
+  const sides = [['local', e.h.id], ['road', e.a.id]];
+  const mins = s => { const t = Math.round(s || 0); return t ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` : '–'; };
+  const teams = sides.map(([k, code]) => {
+    const t = d[k];
+    if (!t?.players?.length) return null;
+    const rows = t.players.filter(x => (x.stats?.timePlayed || 0) > 0).map(x => {
+      const p = x.player.person, st = x.stats, img = x.player.images?.headshot;
+      elPeople.set(p.code, { ...x.player, person: p });
+      return `<tr${st.startFive ? ' class="st"' : ''} data-elp="${esc(p.code)}"><td>${img ? `<img class="ph sm" src="${esc(img)}" alt="" loading="lazy">` : `<span class="ph sm none">${esc(x.player.dorsal || '')}</span>`}<span>${esc(elName(p.name))}</span></td>
+        <td>${mins(st.timePlayed)}</td><td>${st.points ?? 0}</td><td>${st.totalRebounds ?? 0}</td><td>${st.assistances ?? 0}</td><td>${st.fieldGoalsMade2 ?? 0}-${st.fieldGoalsAttempted2 ?? 0}</td>
+        <td>${st.fieldGoalsMade3 ?? 0}-${st.fieldGoalsAttempted3 ?? 0}</td><td>${st.freeThrowsMade ?? 0}-${st.freeThrowsAttempted ?? 0}</td><td>${st.steals ?? 0}</td><td>${st.turnovers ?? 0}</td><td>${st.valuation ?? 0}</td></tr>`;
+    }).join('');
+    return { name: team(e.lg, code).n, rows, tot: t.total || t.totals || {} };
+  });
+  if (teams.some(t => !t)) return '';
+  const box = `<div class="xi-toggle" role="tablist">${teams.map((t, i) => `<button type="button" class="${i ? '' : 'on'}" data-xi="b${i}">${esc(shortName(t.name))}</button>`).join('')}</div>
+    ${teams.map((t, i) => `<div data-xi-panel="b${i}"${i ? ' hidden' : ''}><div class="bx-scroll"><table class="bx"><thead><tr><th>Joueur</th><th>Min</th><th>Pts</th><th>Reb</th><th>Pd</th><th>2 pts</th><th>3 pts</th><th>LF</th><th>Int</th><th>BP</th><th>Éval</th></tr></thead><tbody>${t.rows}</tbody></table></div></div>`).join('')}
+    <p class="note">Cinq de départ en gras. Données : EuroLeague.</p>`;
+  const pct = (m, a) => (a ? Math.round(100 * m / a) : 0);
+  const S = [['Points', t => t.points], ['Adresse à 2 pts', t => pct(t.fieldGoalsMade2, t.fieldGoalsAttempted2), 1], ['Adresse à 3 pts', t => pct(t.fieldGoalsMade3, t.fieldGoalsAttempted3), 1],
+    ['Lancers francs', t => pct(t.freeThrowsMade, t.freeThrowsAttempted), 1], ['Rebonds', t => t.totalRebounds], ['Passes décisives', t => t.assistances], ['Interceptions', t => t.steals], ['Balles perdues', t => t.turnovers]];
+  const stats = `<div class="section-title">Stats du match</div><div class="card mi-card"><div class="mi-stat-head"><b>${esc(shortName(teams[0].name))}</b><b>${esc(shortName(teams[1].name))}</b></div>${S.map(([l, f, p]) => {
+    const a = f(teams[0].tot) ?? 0, b = f(teams[1].tot) ?? 0, w = a + b ? Math.round(100 * a / (a + b)) : 50;
+    return `<div class="mi-stat"><span>${a}${p ? ' %' : ''}</span><small>${l}</small><span>${b}${p ? ' %' : ''}</span><div class="mi-bar"><i style="width:${w}%"></i></div></div>`; }).join('')}</div>`;
+  const tabs = [['box', 'Joueurs', box], ['stats', 'Stats', stats], ['info', 'Infos', matchInfo(e, null)]];
+  return `<div class="mtabs" role="tablist">${tabs.map((t, i) => `<button type="button" class="${i ? '' : 'on'}" data-mtab="${t[0]}">${t[1]}</button>`).join('')}</div>
+    ${tabs.map((t, i) => `<div class="mtab-panel" data-mtab-panel="${t[0]}"${i ? ' hidden' : ''}>${t[2]}</div>`).join('')}`;
 }
 
 function closeTeam() {
@@ -2132,6 +2243,8 @@ $('#match-body').addEventListener('click', ev => {
     scope.querySelectorAll('[data-xi-panel]').forEach(p => { p.hidden = p.dataset.xiPanel !== xi.dataset.xi; });
     return;
   }
+  const elp = ev.target.closest('[data-elp]');
+  if (elp) { openElPlayer(elp.dataset.elp); return; }
   const pl = ev.target.closest('[data-athlete]');
   if (pl && pl.dataset.athlete && openMatchKey) openPlayer(openMatchKey.split(':')[0], pl.dataset.athlete);
 });
@@ -2154,6 +2267,8 @@ $('#team-fav').addEventListener('click', ev => { const b = ev.currentTarget; tog
   }, { passive: true });
 });
 $('#team-body').addEventListener('click', ev => {
+  const elp = ev.target.closest('[data-elp]');
+  if (elp) { openElPlayer(elp.dataset.elp); return; }
   const pl = ev.target.closest('[data-athlete]');
   if (pl && pl.dataset.athlete) { const lgk = $('#team-fav').dataset.league; if (lgk) openPlayer(lgk, pl.dataset.athlete); return; }
   const c = ev.target.closest('[data-cal]');

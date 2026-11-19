@@ -1,10 +1,10 @@
 // Relais ESPN pour l'app (même domaine → pas de souci CORS : le CDN d'ESPN ne renvoie pas
 // toujours l'en-tête Access-Control-Allow-Origin). Seulement des lectures publiques :
-//   <sport>/<ligue>/scoreboard · summary?event= · teams/<id> · teams/<id>/schedule|roster|statistics
+//   <sport>/<ligue>/scoreboard · summary?event= · standings · statistics (meilleurs buteurs) · teams/<id> · teams/<id>/schedule|roster|statistics
 //   <sport>/<ligue>/teams/<id>/leaders   → meilleurs joueurs de la saison (API « core » d'ESPN)
 //   <sport>/<ligue>/athletes/<id>[/overview] → fiche d'un joueur (bio ; stats, derniers matchs)
 // Cache : 20 s (scores), 60 s (match), 6 h (équipes, joueurs).
-const ALLOWED = /^(football|basketball|soccer|rugby|hockey)\/[\w.-]+\/(scoreboard|summary|teams\/\d+(\/(schedule|roster|statistics|leaders))?|athletes\/\d+(\/overview)?)$/;
+const ALLOWED = /^(football|basketball|soccer|rugby|hockey)\/[\w.-]+\/(scoreboard|summary|standings|statistics|teams\/\d+(\/(schedule|roster|statistics|leaders))?|athletes\/\d+(\/overview)?)$/;
 
 // Saison en cours pour l'API core : la NBA et la NHL comptent la saison par son année de fin
 function season(sport, d = new Date()) {
@@ -26,6 +26,9 @@ module.exports = async (req, res) => {
   let url = `https://site.api.espn.com/apis/site/v2/sports/${path}${q}`, ttl = 60;
   if (path.endsWith('scoreboard')) ttl = 20;
   if (/\/teams\/\d+/.test(path) && !path.endsWith('schedule')) ttl = 6 * 3600;
+  // Classement détaillé (bilan, buts/points pour et contre) et meilleurs buteurs/passeurs du championnat
+  if (/^[\w]+\/[\w.-]+\/standings$/.test(path)) { url = `https://site.api.espn.com/apis/v2/sports/${path}`; ttl = 3 * 3600; }
+  if (/^[\w]+\/[\w.-]+\/statistics$/.test(path)) ttl = 6 * 3600;
   const lead = /\/teams\/(\d+)\/leaders$/.exec(path);
   if (lead) url = `https://sports.core.api.espn.com/v2/sports/${sport}/leagues/${lg}/seasons/${season(sport)}/types/2/teams/${lead[1]}/leaders?lang=fr`;
   const ath = /\/athletes\/(\d+)(\/overview)?$/.exec(path);
