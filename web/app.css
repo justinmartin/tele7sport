@@ -831,3 +831,46 @@ body.has-ticker.no-strip { --top-h: 113px; }
 .pl-nm { color: #fff; text-shadow: none; }
 .pl small { background: rgba(255,255,255,.1); color: #fff; }
 .pl-face .ph { border-color: rgba(255,255,255,.85); }
+
+/* ===== Ordinateur (≥ 1024 px) : navigation à gauche, contenu large, fiches en panneau latéral ===== */
+@media (min-width: 1024px) {
+  :root { --side: 220px; }
+  body { padding-left: var(--side); padding-bottom: 40px; }
+  /* Barre du haut : logo au-dessus de la navigation, bandeaux alignés sur le contenu */
+  .topbar { padding-left: 0; }
+  .brand { width: var(--side); padding: 0 22px; }
+  .ticker, .strip { padding-left: calc(var(--side) + 8px); }
+  .ticker { background: var(--card); }
+  /* Navigation : colonne fixe à gauche */
+  .tabs { inset: calc(var(--safe-top) + var(--top-h)) auto 0 0; width: var(--side); display: flex; flex-direction: column; gap: 2px;
+    padding: 18px 12px; border-top: 0; border-right: 1px solid var(--line); background: var(--bg); }
+  .tab { flex-direction: row; justify-content: flex-start; gap: 14px; min-height: 46px; padding: 0 14px; border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--text-2); }
+  .tab:hover { background: var(--card); color: var(--text); }
+  .tab.active { background: var(--card); color: var(--text); font-weight: 800; }
+  .tab svg { width: 22px; height: 22px; flex: none; }
+  .tab-main { order: -1; margin-bottom: 10px; }
+  .tab-main .tab-logo { height: 18px; width: 22px; }
+  .tab-main span { font-size: 15px; }
+  .tab-main::before { display: none; }
+  .tab-main.active { box-shadow: inset 3px 0 0 var(--accent); }
+  /* Contenu */
+  main { max-width: 920px; padding: 28px 40px 0; }
+  .install-tip { display: none; }
+  .toast { bottom: 28px; left: calc(50% + var(--side) / 2); }
+  /* Actu sur deux colonnes */
+  .nw-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+  .nw-hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: stretch; }
+  .nw-hero img { width: 100%; height: 100%; min-height: 260px; max-height: 340px; object-fit: cover; }
+  .nw-hero:not(:has(img)) { grid-template-columns: 1fr; }
+  .nw-hero .nw-body { align-self: center; }
+  /* Fiches : panneau à droite, le reste assombri */
+  .sheet { left: auto; width: min(600px, 100vw); box-shadow: -24px 0 60px rgba(0, 0, 0, .35); border-left: 1px solid var(--line); animation: sheet-in .2s ease-out; }
+  body.sheet-open::after { content: ''; position: fixed; inset: 0; z-index: 35; background: rgba(0, 0, 0, .45); animation: fade-in .2s ease-out; }
+  .sheet-body { padding-left: 28px; padding-right: 28px; }
+  .mtabs { margin-left: -28px; margin-right: -28px; padding: 0 24px; }
+  .bx-scroll { margin: 0 -28px; padding: 0 28px; }
+  .as-panel { border-radius: 12px; margin-bottom: 10vh; }
+}
+@keyframes sheet-in { from { transform: translateX(40px); opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+@media (min-width: 1440px) { main { max-width: 1000px; } }

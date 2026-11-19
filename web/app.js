@@ -2338,3 +2338,13 @@ scheduleLive();
 render();
 load();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// Ordinateur : un clic à côté du panneau ouvert le ferme (le fond assombri est le body lui-même)
+document.addEventListener('click', ev => {
+  if (window.innerWidth < 1024 || !document.body.classList.contains('sheet-open') || ev.target !== document.body) return;
+  if (!$('#player').hidden) closePlayer();
+  else if (!$('#match').hidden) closeMatch();
+  else if (!$('#team').hidden) closeTeam();
+  else if (!$('#favs').hidden) closeFavs();
+  else if (!$('#account').hidden) closeAccount();
+});
