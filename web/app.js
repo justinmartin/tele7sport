@@ -1546,6 +1546,20 @@ const BODY_FR = { knee: 'genou', ankle: 'cheville', hamstring: 'ischio-jambiers'
   ribs: 'côtes', rib: 'côtes', 'lower back': 'bas du dos', 'not injury related': 'hors blessure', suspension: 'suspension', undisclosed: 'non précisé' };
 const INJURY_FR = { out: 'Absent', 'day-to-day': 'Incertain', questionable: 'Incertain', doubtful: 'Douteux', probable: 'Probable', suspension: 'Suspendu' };
 
+// Couleurs des deux équipes (ESPN, sinon le catalogue) ; si elles se ressemblent ou disparaissent sur le fond, la couleur secondaire
+function teamColors(ta, tb, e, lk) {
+  const hex = c => (c && /^[0-9a-f]{6}$/i.test(c) ? c : null);
+  const lum = c => { const n = parseInt(c, 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+  const dist = (x, y) => { const a = parseInt(x, 16), b = parseInt(y, 16); return Math.abs((a >> 16) - (b >> 16)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs((a & 255) - (b & 255)); };
+  const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && DARK_MQ.matches);
+  const visible = c => c && (dark ? lum(c) > 0.18 : lum(c) < 0.85);
+  const pick = (t, cat) => [hex(t?.color), hex(t?.alternateColor), hex(cat)].filter(Boolean);
+  const A = pick(ta, lk === 'away' ? e.a.c : e.h.c), B = pick(tb, lk === 'away' ? e.h.c : e.a.c);
+  const a = A.find(visible) || 'c3a6e6';
+  const b = B.find(c => visible(c) && dist(c, a) > 120) || B.find(visible) || '8a8a92';
+  return [`#${a}`, `#${b}`];
+}
+
 // Score par période, stats comparées, forme, série de la saison, absents (ce qu'ESPN fournit pour le match)
 function matchExtras(e, data) {
   const L = league(e.lg), sport = L.sport;
@@ -1562,20 +1576,22 @@ function matchExtras(e, data) {
     out.periods = `<div class="section-title">Score par ${sport === 'soccer' ? 'mi-temps' : sport === 'hockey' ? 'période' : 'quart-temps'}</div>
       <div class="card mi-card"><table class="mi-lines"><thead><tr><th></th>${Array.from({ length: n }, (_, i) => `<th>${per(i)}</th>`).join('')}</tr></thead><tbody>${row(lk)}${row(rk)}</tbody></table></div>`;
   }
-  // Stats d'équipe, côte à côte avec une barre
+  // Stats d'équipe, côte à côte, barres aux couleurs des deux équipes
   const teams = data.boxscore?.teams || [];
   const T = side => teams.find(t => t.homeAway === side);
   if (T(lk) && T(rk) && MATCH_STATS[sport]) {
     const val = (t, label) => (t.statistics || []).find(x => x.label === label || x.name === label)?.displayValue;
+    const [ca, cb] = teamColors(T(lk).team, T(rk).team, e, lk);
     const rows = MATCH_STATS[sport].map(([label, fr, pct]) => {
       const a = val(T(lk), label), b = val(T(rk), label);
       if (a == null || b == null) return '';
-      const na = parseFloat(a), nb = parseFloat(b), tot = (na || 0) + (nb || 0);
-      const w = tot ? Math.round(100 * (na || 0) / tot) : 50;
-      return `<div class="mi-stat"><span>${esc(a)}${pct ? ' %' : ''}</span><small>${fr}</small><span>${esc(b)}${pct ? ' %' : ''}</span>
-        <div class="mi-bar"><i style="width:${w}%"></i></div></div>`;
+      const na = parseFloat(a) || 0, nb = parseFloat(b) || 0;
+      const low = /Turnovers|Fouls|Yellow|Penalty Minutes/i.test(label);  // moins, c'est mieux
+      const best = na === nb ? 0 : (na > nb) !== low ? 1 : 2;
+      return `<div class="mi-stat"><span class="${best === 1 ? 'best' : ''}">${esc(a)}${pct ? ' %' : ''}</span><small>${fr}</small><span class="${best === 2 ? 'best' : ''}">${esc(b)}${pct ? ' %' : ''}</span>
+        <div class="mi-bar2"><i style="flex:${na || (nb ? 0 : 1)};background:${ca}"></i><i style="flex:${nb || (na ? 0 : 1)};background:${cb}"></i></div></div>`;
     }).filter(Boolean);
-    if (rows.length) out.stats = `<div class="section-title">Stats du match</div><div class="card mi-card"><div class="mi-stat-head"><b>${nameOf(T(lk).team)}</b><b>${nameOf(T(rk).team)}</b></div>${rows.join('')}</div>`;
+    if (rows.length) out.stats = `<div class="section-title">Stats du match</div><div class="card mi-card"><div class="mi-stat-head"><b><i style="background:${ca}"></i>${nameOf(T(lk).team)}</b><b>${nameOf(T(rk).team)}<i style="background:${cb}"></i></b></div>${rows.join('')}</div>`;
   }
   // Forme : les 5 derniers matchs de chaque équipe
   const form = (data.lastFiveGames || []).filter(f => (f.events || []).length);
@@ -1771,7 +1787,7 @@ function boxScoreHtml(e, data) {
   if (teams.length !== 2) return '';
   teams.sort((x, y) => (x.side === lk ? -1 : 1) - (y.side === lk ? -1 : 1));
   const table = g => `${g.title ? `<div class="bx-title">${esc(g.title)}</div>` : ''}<div class="bx-scroll"><table class="bx"><thead><tr><th>Joueur</th>${g.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
-    ${g.rows.map(r => `<tr${r.starter ? ' class="st"' : ''} data-athlete="${esc(r.a?.id || '')}" data-lg="${e.lg}"><td>${athletePic(r.a)}<span>${esc(r.a?.shortName || r.a?.displayName || '')}</span></td>${r.vals.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    ${g.rows.map(r => `<tr${r.starter ? ' class="st"' : ''} data-athlete="${esc(r.a?.id || '')}" data-lg="${e.lg}"><td><div class="bx-p">${athletePic(r.a)}<span>${esc(r.a?.shortName || r.a?.displayName || '')}</span></div></td>${r.vals.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   return `<div class="xi-toggle" role="tablist">${teams.map((t, i) => `<button type="button" class="${i ? '' : 'on'}" data-xi="b${i}">${esc(shortName(t.name || ''))}</button>`).join('')}</div>
     ${teams.map((t, i) => `<div data-xi-panel="b${i}"${i ? ' hidden' : ''}>${t.groups.map(table).join('')}</div>`).join('')}
     <p class="note">Titulaires en gras. Touche un joueur pour voir sa fiche.</p>`;
@@ -1818,8 +1834,7 @@ function matchDetails(e, data) {
   const xi = lineupsHtml(e, data);
   const info = matchInfo(e, data, !!parts.form);
   const tabs = started
-    ? [['sum', 'Résumé', winProbHtml(e, data) + matchGoals(data) + matchLeaders(data) + (parts.form || '') + (parts.series || '') + info],
-       ['stats', 'Stats', (parts.periods || '') + (parts.stats || '')],
+    ? [['sum', 'Résumé', (parts.periods || '') + (parts.stats || '') + matchGoals(data) + matchLeaders(data) + (parts.form || '') + (parts.series || '') + info],
        ['box', 'Joueurs', box],
        ['xi', 'Compos', xi]]
     : [['pre', 'Avant-match', (parts.form || '') + (parts.series || '') + (parts.injuries || '') + info],
@@ -2056,7 +2071,7 @@ function elMatchDetails(e, d) {
     const rows = t.players.filter(x => (x.stats?.timePlayed || 0) > 0).map(x => {
       const p = x.player.person, st = x.stats, img = x.player.images?.headshot;
       elPeople.set(p.code, { ...x.player, person: p });
-      return `<tr${st.startFive ? ' class="st"' : ''} data-elp="${esc(p.code)}"><td>${img ? `<img class="ph sm" src="${esc(img)}" alt="" loading="lazy">` : `<span class="ph sm none">${esc(x.player.dorsal || '')}</span>`}<span>${esc(elName(p.name))}</span></td>
+      return `<tr${st.startFive ? ' class="st"' : ''} data-elp="${esc(p.code)}"><td><div class="bx-p">${img ? `<img class="ph sm" src="${esc(img)}" alt="" loading="lazy">` : `<span class="ph sm none">${esc(x.player.dorsal || '')}</span>`}<span>${esc(elName(p.name))}</span></div></td>
         <td>${mins(st.timePlayed)}</td><td>${st.points ?? 0}</td><td>${st.totalRebounds ?? 0}</td><td>${st.assistances ?? 0}</td><td>${st.fieldGoalsMade2 ?? 0}-${st.fieldGoalsAttempted2 ?? 0}</td>
         <td>${st.fieldGoalsMade3 ?? 0}-${st.fieldGoalsAttempted3 ?? 0}</td><td>${st.freeThrowsMade ?? 0}-${st.freeThrowsAttempted ?? 0}</td><td>${st.steals ?? 0}</td><td>${st.turnovers ?? 0}</td><td>${st.valuation ?? 0}</td></tr>`;
     }).join('');

@@ -767,3 +767,37 @@ body.has-ticker.no-strip { --top-h: 113px; }
 .ms-score { font-size: 27px; margin-right: 6px; }
 .ms-status { min-width: 70px; }
 .pl-bio { font-size: 14px; line-height: 1.55; margin: 8px 0 4px; }
+
+/* ===== Fiches (match, joueur, équipe) : une page continue, sans encadrés ===== */
+.sheet-head { background: var(--bg); border-bottom: 1px solid var(--line); }
+:is(#match-body, #player-body, #team-extra) .card { background: none; border: 0; border-radius: 0; }
+:is(#match-body, #player-body, #team-extra) .mi-card { padding: 0; }
+:is(#match-body, #player-body, #team-extra) .section-title { font-size: 16px; font-stretch: 110%; margin: 26px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+#match-body .mtab-panel > .section-title:first-child { border-top: 0; margin-top: 10px; padding-top: 4px; }
+.hero.ms { background: none; border: 0; border-radius: 0; padding: 14px 0 16px; margin-top: 4px; }
+.hero.ms .hero-ch { justify-content: flex-start; margin-top: 14px; }
+.hero.ms .hero-actions { justify-content: flex-start; }
+.mtabs { margin-top: 0; }
+/* Feuille de match */
+.bx-scroll { border: 0; border-radius: 0; background: none; margin: 0 -16px; padding: 0 16px; }
+.bx th:first-child, .bx td:first-child { background: var(--bg); }
+.bx td:first-child { display: table-cell; min-width: 0; max-width: none; width: 136px; }
+.bx th:first-child { width: 136px; }
+.bx-p { display: flex; align-items: center; gap: 8px; width: 136px; }
+.bx-p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bx tr.st .bx-p span { font-weight: 800; }
+.bx th { padding: 8px 7px; }
+.bx td { padding: 8px 7px; }
+.bx th:first-child, .bx td:first-child { padding-left: 0; box-shadow: 6px 0 6px -6px rgba(0,0,0,.35); }
+/* Stats d'équipe aux couleurs des équipes */
+.mi-stat-head b { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.mi-stat-head i { width: 10px; height: 10px; border-radius: 50%; }
+.mi-stat span { color: var(--text-2); font-weight: 600; }
+.mi-stat span.best { color: var(--text); font-weight: 800; }
+.mi-bar2 { grid-column: 1 / -1; display: flex; gap: 3px; height: 6px; }
+.mi-bar2 i { border-radius: 3px; min-width: 3px; }
+/* Fiche joueur et équipe sans cartes */
+.pl-hero { background: none; border: 0; padding: 16px 0; }
+.ts-grid { background: none; gap: 0; }
+.ts { background: none; border-bottom: 1px solid var(--line); }
+.roster { padding: 0; }
