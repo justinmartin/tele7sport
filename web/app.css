@@ -644,3 +644,20 @@ input, textarea { caret-color: var(--accent); }
 .court-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
 .court-lines * { stroke: rgba(255,255,255,.8); stroke-width: .6; vector-effect: non-scaling-stroke; }
 .pl small { font-size: 10px; font-weight: 800; color: #fff; background: rgba(0,0,0,.45); border-radius: 3px; padding: 0 4px; }
+
+/* Bandeau des scores de mes équipes */
+.ticker { display: flex; gap: 1px; overflow-x: auto; height: 62px; background: var(--line); border-bottom: 1px solid var(--line); scrollbar-width: none; scroll-snap-type: x proximity; }
+.ticker::-webkit-scrollbar { display: none; }
+.tk-tile { flex: none; width: 112px; padding: 5px 10px 6px; background: var(--card); color: var(--text); display: flex; flex-direction: column; gap: 2px; text-align: left; scroll-snap-align: start; font: inherit; border: 0; cursor: pointer; }
+.tk-head { font-size: 10px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk-live { color: var(--accent-text); display: inline-flex; align-items: center; gap: 4px; }
+.tk-live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.tk-row { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; line-height: 1.2; }
+.tk-row img, .tk-row .noimg { width: 16px; height: 16px; object-fit: contain; flex: none; }
+.tk-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-row b { font-variant-numeric: tabular-nums; font-weight: 800; }
+.tk-row.lose { color: var(--text-3); font-weight: 600; }
+.tk-row.lose b { font-weight: 600; }
+.tk-tile.is-live { box-shadow: inset 0 -3px 0 var(--accent); }
+body.has-ticker { --top-h: 185px; }
+body.has-ticker.no-strip { --top-h: 113px; }

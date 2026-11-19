@@ -819,6 +819,56 @@ function render() {
   view.innerHTML = offlineBanner() + { today: renderToday, week: renderCalendar, results: renderResults, standings: renderStandings, news: renderNews }[tab]();
   $('#updated').textContent = ago(cat.generated_at);
   renderStrip();
+  renderTicker();
+}
+
+// Bandeau des scores (façon ESPN) : mes équipes, résultats des dernières 36 h, matchs en cours, prochaines 24 h
+function tickerEvents() {
+  if (!cat || !favs) return [];
+  const now = Date.now();
+  return cat.events.filter(e => {
+    const t = new Date(e.ko).getTime();
+    if (t < now - 36 * 3600e3 || t > now + 24 * 3600e3) return false;
+    return isFavTeam(e.lg, e.h.id) || isFavTeam(e.lg, e.a.id);
+  }).sort((a, b) => a.ko.localeCompare(b.ko));
+}
+function tickerTile(e) {
+  const L = league(e.lg) || {}, state = liveState(e);
+  const [top, bot] = US_SPORTS.has(L.sport) ? ['a', 'h'] : ['h', 'a'];
+  const score = side => (side === 'h' ? e.hs : e.as);
+  // Terminé seulement quand le match est clos (score officiel) ; heure passée sans score : « Score à venir »
+  const done = e.st === 'c' && e.hs != null;
+  const live = e.st === 'i';
+  const head = live ? `<span class="tk-live">${e.det ? esc(e.det) : 'En direct'}</span>`
+    : done ? 'Terminé'
+    : state === 'done' || state === 'live' ? 'Score à venir'
+    : `${new Date(e.ko).toDateString() === new Date().toDateString() ? '' : esc(SHORT_DAYS[new Date(e.ko).getDay()]) + ' '}${hhmm(e.ko)}`;
+  const row = side => {
+    const t = team(e.lg, e[side].id), other = side === 'h' ? 'a' : 'h';
+    const lose = done && score(side) < score(other);
+    const abbr = t.a && t.a.length <= 4 ? t.a : shortName(t.n).slice(0, 3).toUpperCase();
+    return `<div class="tk-row${lose ? ' lose' : ''}${isFavTeam(e.lg, e[side].id) ? ' mine' : ''}">${teamLogo(e.lg, e[side].id)}<span>${esc(abbr)}</span>${(done || live) && score(side) != null ? `<b>${score(side)}</b>` : ''}</div>`;
+  };
+  return `<button type="button" class="tk-tile${live ? ' is-live' : ''}" data-match="${e.lg}:${esc(e.eid)}"><div class="tk-head">${head}</div>${row(top)}${row(bot)}</button>`;
+}
+function renderTicker() {
+  const el = $('#ticker');
+  if (!el) return;
+  const list = tickerEvents().filter(e => e.eid);
+  el.hidden = !list.length;
+  document.body.classList.toggle('has-ticker', !!list.length);
+  if (!list.length) { el.innerHTML = ''; return; }
+  const sig = list.map(e => `${e.eid}${e.st}${e.hs}${e.as}${e.det || ''}`).join('|');
+  if (el.dataset.sig === sig) return;  // rien n'a changé : on garde la position de défilement
+  const first = !el.dataset.sig;
+  el.dataset.sig = sig;
+  el.innerHTML = list.map(tickerTile).join('');
+  // Au premier affichage : on se place sur le match en cours, sinon le prochain
+  if (first) {
+    const i = list.findIndex(e => e.st !== 'c');
+    const tile = el.children[i >= 0 ? i : list.length - 1];
+    if (tile) el.scrollLeft = Math.max(0, tile.offsetLeft - 8);
+  }
 }
 
 // Bandeau du haut (façon ESPN) : « Tout », puis mes compétitions et mes sports. Il filtre toutes les pages.
@@ -1847,6 +1897,10 @@ $('#view').addEventListener('click', ev => {
   const story = ev.target.closest('[data-filter]');
   if (story) { filter = story.dataset.filter; render(); return; }
   if (ev.target.closest('[data-action="open-favs"]')) openFavs();
+});
+$('#ticker').addEventListener('click', ev => {
+  const t = ev.target.closest('[data-match]');
+  if (t) openMatch(t.dataset.match);
 });
 $('#strip').addEventListener('click', ev => {
   if (ev.target.closest('[data-action="open-favs"]')) { openFavs(); return; }
