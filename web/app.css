@@ -661,3 +661,108 @@ input, textarea { caret-color: var(--accent); }
 .tk-tile.is-live { box-shadow: inset 0 -3px 0 var(--accent); }
 body.has-ticker { --top-h: 185px; }
 body.has-ticker.no-strip { --top-h: 113px; }
+
+/* ===== Fiche de match (inspirée de The Athletic) ===== */
+#player { z-index: 45; }
+.hero.ms { padding: 14px 16px 16px; border-top-width: 3px; }
+.ms-top { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--text-2); }
+.ms-top img, .ms-top .lg-tile { width: 18px; height: 18px; }
+.ms-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin-top: 12px; }
+.ms-teams { display: flex; flex-direction: column; gap: 10px; padding-right: 14px; border-right: 1px solid var(--line); }
+.ms-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; cursor: pointer; }
+.ms-row img, .ms-row .noimg { width: 40px; height: 40px; object-fit: contain; }
+.ms-name { display: flex; flex-direction: column; min-width: 0; }
+.ms-name b { font-family: var(--display); font-stretch: 112%; font-size: 21px; font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-name small { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+.ms-score { position: relative; font-family: var(--display); font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.ms-win { position: absolute; right: -12px; top: 50%; transform: translateY(-50%); border: 5px solid transparent; border-right-color: var(--text); border-left: 0; }
+.ms-row.lose .ms-name b, .ms-row.lose .ms-score { color: var(--text-3); }
+.ms-status { display: flex; flex-direction: column; justify-content: center; gap: 3px; padding-left: 14px; min-width: 88px; }
+.ms-status b { font-size: 16px; font-weight: 800; }
+.ms-det { font-size: 12px; color: var(--text-3); }
+
+/* Onglets de la fiche */
+.mtabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 2px; margin: 14px -16px 0; padding: 0 12px; background: var(--bg); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.mtabs::-webkit-scrollbar { display: none; }
+.mtabs button { flex: none; font: inherit; font-size: 14px; font-weight: 700; padding: 12px 12px 11px; border: 0; background: none; color: var(--text-3); border-bottom: 3px solid transparent; cursor: pointer; }
+.mtabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.mtab-panel { padding-top: 4px; }
+
+/* Photos de joueurs */
+.ph { display: inline-grid; place-items: center; flex: none; border-radius: 50%; object-fit: cover; background: var(--card); border: 1px solid var(--line); }
+.ph.sm { width: 28px; height: 28px; }
+.ph.lg { width: 88px; height: 88px; }
+.ph.none { font-size: 11px; font-weight: 800; color: var(--text-2); }
+.ph.lg.none { font-size: 26px; }
+
+/* Feuille de match par joueur */
+.bx-title { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin: 14px 0 6px; }
+.bx-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+.bx { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bx th { font-size: 11px; font-weight: 700; color: var(--text-3); padding: 8px 6px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.bx th:first-child, .bx td:first-child { text-align: left; position: sticky; left: 0; background: var(--card); }
+.bx td { padding: 7px 6px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.bx tr:last-child td { border-bottom: 0; }
+.bx td:first-child { display: flex; align-items: center; gap: 8px; min-width: 140px; max-width: 170px; }
+.bx td:first-child span { overflow: hidden; text-overflow: ellipsis; }
+.bx tr.st td:first-child span { font-weight: 800; }
+.bx tbody tr[data-athlete]:not([data-athlete=""]) { cursor: pointer; }
+
+/* Probabilité de victoire */
+.wp { padding: 12px 14px; }
+.wp-legend { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 8px; }
+.wp-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.wp-svg { width: 100%; height: 120px; display: block; }
+.wp-mid { stroke: var(--line); stroke-dasharray: 3 4; }
+.wp-area { fill: color-mix(in srgb, var(--text) 6%, transparent); stroke: none; }
+.wp-line { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.wp-axis { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-3); margin-top: 6px; gap: 8px; }
+
+/* Meilleurs joueurs avec photo */
+.mi-lead .ld { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+.mi-lead .ld small { display: block; font-size: 11px; color: var(--text-3); }
+.ld-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; cursor: pointer; }
+.ld-row + .ld-row { border-top: 1px solid var(--line); }
+.ld-row small { display: block; font-size: 11px; color: var(--text-3); }
+.ld-row b { font-size: 16px; font-variant-numeric: tabular-nums; }
+
+/* Fiche équipe : stats de la saison, effectif */
+.ts-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); overflow: hidden; }
+.ts { background: var(--card); padding: 12px 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.ts b { font-family: var(--display); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ts small { font-size: 11px; color: var(--text-3); text-align: center; }
+.roster { padding: 2px 14px; }
+.ro { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; cursor: pointer; }
+.ro + .ro { border-top: 1px solid var(--line); }
+.ro-name { display: flex; flex-direction: column; min-width: 0; }
+.ro-name b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ro-name small { font-size: 11.5px; color: var(--text-3); }
+.ro-num { font-size: 13px; font-weight: 700; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+/* Fiche joueur */
+.pl-hero { margin-top: 18px; display: flex; gap: 16px; align-items: center; padding: 16px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); }
+.pl-hero h2 { font-family: var(--display); font-stretch: 112%; font-size: 24px; font-weight: 800; line-height: 1.1; }
+.pl-sub { font-size: 13px; color: var(--text-2); margin-top: 4px; }
+.pl-facts { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 8px; }
+.pl-facts span { font-size: 11.5px; padding: 3px 7px; border-radius: 4px; background: var(--bg); color: var(--text-2); }
+.pl-log { display: grid; grid-template-columns: 54px 64px auto 1fr; gap: 8px; align-items: center; padding: 8px 0; font-size: 13px; }
+.pl-log + .pl-log { border-top: 1px solid var(--line); }
+.pl-log b.w { color: #2fa552; } .pl-log b.l { color: #d6404e; }
+.pl-log small { color: var(--text-3); text-align: right; }
+
+/* Bandeau des scores : équipes et scores à gauche, état dans une colonne à droite */
+.tk-tile { flex-direction: row; align-items: center; width: 150px; gap: 8px; padding: 6px 10px; }
+.tk-rows { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tk-tile .tk-head { flex: none; width: 46px; text-align: right; white-space: normal; line-height: 1.25; font-size: 10.5px; text-transform: none; letter-spacing: 0; font-weight: 700; }
+.tk-live { flex-direction: column; align-items: flex-end; }
+
+.hero.ms { background: var(--card); }
+.ms-row { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; }
+.ms-row img, .ms-row .noimg { width: 34px; height: 34px; }
+.ms-name b { font-size: 18px; font-stretch: 100%; }
+.ms-score { font-size: 30px; margin-right: 8px; }
+.ms-win { right: -10px; }
+.ms-status { min-width: 80px; padding-left: 12px; }
+.ms-name b { font-size: 17px; }
+.ms-score { font-size: 27px; margin-right: 6px; }
+.ms-status { min-width: 70px; }
