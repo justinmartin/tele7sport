@@ -1637,9 +1637,12 @@ function soccerSide(pos) {
   if (/-R$/.test(p) || /^R/.test(p)) return 1;
   return 0;
 }
-function playerDot(p, x, y) {
-  const flags = `${p.subbedOut ? '<em class="out">⇣</em>' : ''}`;
-  return `<div class="pl" style="left:${x}%;top:${y}%"><b>${esc(p.jersey || '')}${flags}</b><span>${esc(lastName(p.athlete?.displayName))}</span></div>`;
+function playerDot(p, x, y, stat) {
+  const a = p.athlete || p, img = headshot(a);
+  return `<div class="pl" style="left:${x}%;top:${y}%" data-pname="${esc(a.displayName || '')}"${a.id ? ` data-athlete="${esc(a.id)}"` : ''}>
+    <span class="pl-face">${img ? `<img class="ph" src="${esc(img)}" alt="" loading="lazy">` : `<span class="ph none">${esc(p.jersey || a.jersey || '')}</span>`}
+      ${img || p.jersey ? `<em class="pl-num">${esc(p.jersey || a.jersey || '')}</em>` : ''}${p.subbedOut ? '<em class="out">⇣</em>' : ''}</span>
+    <span class="pl-nm">${esc(lastName(a.displayName))}</span>${stat ? `<small>${esc(stat)}</small>` : ''}</div>`;
 }
 function soccerPitch(r) {
   const xi = (r.roster || []).filter(p => p.starter);
@@ -1669,7 +1672,7 @@ function rugbyPitch(r) {
   return xi.map(p => { const [x, y] = RUGBY_SPOTS[+p.jersey]; return playerDot(p, x, y); }).join('');
 }
 // Basket : le cinq de départ sur un demi-terrain (poste ESPN : G, F ou C), points marqués sous le nom
-const COURT_SPOTS = { PG: [50, 20], SG: [83, 36], SF: [17, 36], PF: [70, 68], C: [32, 72] };
+const COURT_SPOTS = { PG: [50, 24], SG: [84, 42], SF: [16, 42], PF: [72, 66], C: [30, 72] };
 const COURT_PREF = { C: ['C', 'PF', 'SF', 'SG', 'PG'], F: ['SF', 'PF', 'SG', 'C', 'PG'], G: ['PG', 'SG', 'SF', 'PF', 'C'] };
 function basketLineups(e, data) {
   const box = data.boxscore?.players || [];
@@ -1690,17 +1693,21 @@ function basketLineups(e, data) {
       .forEach(a => { const k = COURT_PREF[role].find(x => !taken.has(x)); taken.add(k); spot.set(a, k); }));
     five.forEach(a => { if (!spot.has(a)) { const k = Object.keys(COURT_SPOTS).find(x => !taken.has(x)); taken.add(k); spot.set(a, k); } });
     const pts = a => (iPts >= 0 && a.stats?.[iPts] && a.stats[iPts] !== '--') ? `${a.stats[iPts]} pts` : '';
-    const dots = five.map(a => { const [x, y] = COURT_SPOTS[spot.get(a)];
-      return `<div class="pl" style="left:${x}%;top:${y}%"><b>${esc(a.athlete?.jersey || '')}</b><span>${esc(lastName(a.athlete?.displayName))}</span>${pts(a) ? `<small>${pts(a)}</small>` : ''}</div>`; }).join('');
+    const dots = five.map(a => { const [x, y] = COURT_SPOTS[spot.get(a)]; return playerDot({ ...a.athlete, jersey: a.athlete?.jersey }, x, y, pts(a)); }).join('');
     const bench = ath.filter(a => !a.starter && !a.didNotPlay && iMin >= 0 && parseInt(a.stats?.[iMin], 10) > 0)
       .map(a => `<span>${esc(a.athlete?.jersey || '')} ${esc(a.athlete?.displayName || '')}${pts(a) ? ` · ${pts(a)}` : ''}</span>`).join('');
     return { name: shortName(t.team?.displayName || ''), dots, bench };
   });
   if (panels.some(p => !p)) return '';
-  const court = `<svg class="court-lines" viewBox="0 0 100 94" preserveAspectRatio="none" aria-hidden="true">
-    <rect x="2" y="2" width="96" height="90" fill="none"/><rect x="34" y="57" width="32" height="35" fill="rgba(0,0,0,.08)"/>
-    <path d="M34 57 A16 16 0 0 1 66 57" fill="none"/><path d="M8 92 V78 A42 42 0 0 1 92 78 V92" fill="none"/>
-    <circle cx="50" cy="86" r="2" fill="none"/><line x1="44" y1="89" x2="56" y2="89"/><path d="M38 2 A12 12 0 0 0 62 2" fill="none"/></svg>`;
+  // Demi-terrain NBA à l'échelle (1 unité = 6 pouces : 100 × 94 pour 50 × 47 pieds), panier en bas
+  const court = `<svg class="court-lines" viewBox="0 0 100 94" aria-hidden="true">
+    <rect x="1" y="1" width="98" height="92" fill="none"/>
+    <rect x="34" y="56" width="32" height="38" class="paint"/>
+    <circle cx="50" cy="56" r="12" fill="none"/>
+    <path d="M6 94 V66 A47.5 47.5 0 0 1 94 66 V94" fill="none"/>
+    <path d="M42 83.5 A8 8 0 0 1 58 83.5" fill="none"/>
+    <line x1="44" y1="88" x2="56" y2="88"/><circle cx="50" cy="85.5" r="1.6" fill="none"/>
+    <path d="M38 1 A12 12 0 0 0 62 1" fill="none"/></svg>`;
   return `<div class="section-title">Cinq de départ</div>
     <div class="xi-toggle" role="tablist">${panels.map((p, i) => `<button type="button" class="${i ? '' : 'on'}" data-xi="${i}">${esc(p.name)}</button>`).join('')}</div>
     ${panels.map((p, i) => `<div class="xi-wrap" data-xi-panel="${i}"${i ? ' hidden' : ''}><div class="pitch basketball">${court}${p.dots}</div>
@@ -1910,6 +1917,7 @@ async function openMatch(key) {
   if (!league(lg).espn) return;
   const data = await fetch(espnUrl(`${league(lg).espn}/summary`) + `&event=${encodeURIComponent(eid)}`).then(r => r.ok ? r.json() : null).catch(() => null);
   if (token !== matchToken || $('#match').hidden) return;
+  delete body.dataset.xiPhotos;
   body.innerHTML = matchHead(e, data) + (matchDetails(e, data) || matchInfo(e, data));
 }
 function openSolo(i) {
@@ -1967,7 +1975,7 @@ async function fillPhotos(root, sport, names) {
   const got = await fetch(`/api/photos?s=${sport}&n=${encodeURIComponent(names.slice(0, 30).join('|'))}`).then(r => r.ok ? r.json() : {}).catch(() => ({}));
   root.querySelectorAll('[data-pname]').forEach(el => {
     const g = got[el.dataset.pname], ph = el.querySelector('.ph.none');
-    if (g?.img && ph) ph.outerHTML = `<img class="ph sm" src="${esc(g.img)}" alt="" loading="lazy">`;
+    if (g?.img && ph) ph.outerHTML = `<img class="${ph.className.replace(/\bnone\b/, '').trim()}" src="${esc(g.img)}" alt="" loading="lazy">`;
   });
 }
 const parseLeaderValue = v => (/(Goals|Assists|Buts|Passes)\s*:\s*(\d+)/i.exec(v || '') || [])[2] || v;
@@ -2247,6 +2255,11 @@ $('#match-body').addEventListener('click', ev => {
   const tab = ev.target.closest('[data-mtab]');
   if (tab) {
     const box = $('#match-body');
+    if (tab.dataset.mtab === 'xi' && !box.dataset.xiPhotos && openMatchKey) {
+      box.dataset.xiPhotos = '1';
+      const panel = box.querySelector('[data-mtab-panel="xi"]'), sp = league(openMatchKey.split(':')[0])?.sport;
+      if (panel) fillPhotos(panel, sp, [...new Set([...panel.querySelectorAll('.pl[data-pname]')].filter(el => el.querySelector('.ph.none')).map(el => el.dataset.pname))]);
+    }
     box.querySelectorAll('[data-mtab]').forEach(b => b.classList.toggle('on', b === tab));
     box.querySelectorAll('[data-mtab-panel]').forEach(p => { p.hidden = p.dataset.mtabPanel !== tab.dataset.mtab; });
     return;
@@ -2272,15 +2285,7 @@ $('#match-body').addEventListener('click', ev => {
   if (t) openTeam(t.dataset.league, t.dataset.team);
 });
 $('#team-fav').addEventListener('click', ev => { const b = ev.currentTarget; toggleFollow(b.dataset.league, b.dataset.team); });
-// Fiches : la barre du haut s'efface quand on descend, revient quand on remonte
-['#team', '#match', '#player'].forEach(sel => {
-  let last = 0;
-  $(`${sel} .sheet-body`).addEventListener('scroll', ev => {
-    const y = ev.target.scrollTop;
-    $(sel).classList.toggle('head-hidden', y > 60 && y > last);
-    last = y;
-  }, { passive: true });
-});
+// Fiches : la barre « Retour » reste en place (la masquer au défilement faisait passer le contenu sous la barre d'état)
 $('#team-body').addEventListener('click', ev => {
   const elp = ev.target.closest('[data-elp]');
   if (elp) { openElPlayer(elp.dataset.elp); return; }
