@@ -874,3 +874,10 @@ body.has-ticker.no-strip { --top-h: 113px; }
 @keyframes sheet-in { from { transform: translateX(40px); opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }
 @media (min-width: 1440px) { main { max-width: 1000px; } }
+
+/* Haut de l'écran (iPhone) : la barre noire de l'app passe sous l'heure et la batterie, rien ne défile dessous
+   (sinon iOS floute et fond le contenu qui passe sous la barre d'état, surtout visible en clair) */
+.top { background: var(--bar); }
+.sheet::before { content: ''; position: absolute; inset: 0 0 auto; height: var(--safe-top); background: var(--bar); z-index: 4; }
+.sheet-head { padding-top: calc(var(--safe-top) + 10px); }
+.tk-tile { width: 168px; } .tk-tile .tk-head { width: 50px; } .tk-row span { overflow: visible; }

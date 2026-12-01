@@ -197,6 +197,29 @@ function lgTile(lg, size = 's') {
     : `<span class="lg-tile ${size} mono"><span>${esc(mono(lg, L))}</span></span>`;
 }
 
+// Libellé du direct, en français et par sport : « 67e », « Mi-temps », « 3e QT · 5:32 », « 2e pér. · 12:01 »…
+// En foot et en rugby, la minute avance d'elle-même entre deux relevés (toutes les 30 s pendant le match).
+function liveLabel(e) {
+  if (e.st !== 'i') return '';
+  const sport = league(e.lg)?.sport, p = e.lp || 0, clk = String(e.clk || ''), tn = e.lst || '';
+  if (/HALFTIME/.test(tn)) return 'Mi-temps';
+  if (/SHOOTOUT|PENALT/.test(tn)) return 'Tirs au but';
+  if (/END_OF_REGULATION|END_REGULATION/.test(tn)) return 'Fin du temps réglementaire';
+  if (/END_PERIOD/.test(tn)) return sport === 'hockey' ? `Fin de la ${p}e période` : ['basketball', 'football'].includes(sport) ? `Fin du ${p}e QT` : 'Pause';
+  if (/DELAY|RAIN|SUSPEND/.test(tn)) return 'Interrompu';
+  if (sport === 'soccer' || sport === 'rugby') {
+    const m = /^(\d+)'?(?:\+(\d+))?/.exec(clk);
+    if (!m) return e.det || 'En cours';
+    if (m[2]) return `${m[1]}+${m[2]}'`;
+    const half = sport === 'soccer' ? 45 : 40, cap = p <= 1 ? half : p === 2 ? half * 2 : half * 2 + (p - 2) * 15;
+    const now = Math.min(+m[1] + Math.floor((Date.now() - (e.clkAt || Date.now())) / 60e3), cap);
+    return `${now}'`;
+  }
+  if (sport === 'basketball' || sport === 'football') return `${p > 4 ? 'Prol.' : `${p}e QT`}${clk ? ` · ${clk}` : ''}`;
+  if (sport === 'hockey') return `${p > 3 ? 'Prol.' : `${p}e pér.`}${clk ? ` · ${clk}` : ''}`;
+  return e.det || '';
+}
+
 function liveState(e) {
   if (e.st === 'c') return 'done';
   if (e.st === 'i') return 'live';
@@ -238,7 +261,7 @@ function matchRow(e) {
   if (hasScore) center = `<span class="mscore${state === 'live' ? ' on' : ''}">${lv}<i>-</i>${rv}</span>`;
   else center = `<span class="mtime${state === 'upcoming' ? '' : ' dim'}">${hhmm(e.ko)}</span>`;
   let under = '';
-  if (state === 'live') under = `<span class="live">EN DIRECT</span>${e.det ? `<span class="live-detail">${esc(e.det)}</span>` : ''}`;
+  if (state === 'live') under = `<span class="live">EN DIRECT</span>${liveLabel(e) ? `<span class="live-detail">${esc(liveLabel(e))}</span>` : ''}`;
   else if (state === 'done') under = `<span class="status">${e.st === 'c' ? 'Terminé' : 'Score à venir'}</span>`;
   else under = e.ch.slice(0, 2).map(c => chTag(c)).join('')
     + `<button class="cal-add" type="button" data-cal="${e.lg}:${esc(e.eid)}" aria-label="Ajouter à mon agenda">${CAL_ICON}</button>`;
@@ -377,7 +400,7 @@ function heroCard(e) {
   const hasScore = e.hs != null && (e.st === 'c' || e.st === 'i');
   const lv = left === 'h' ? e.hs : e.as, rv = left === 'h' ? e.as : e.hs;
   const end = endTime(e);
-  const center = hasScore ? `<span class="hero-time">${lv} - ${rv}</span>${state === 'live' ? '<span class="live">EN DIRECT</span>' : '<span class="status">Terminé</span>'}`
+  const center = hasScore ? `<span class="hero-time">${lv} - ${rv}</span>${state === 'live' ? `<span class="live">EN DIRECT</span>${liveLabel(e) ? `<span class="live-detail">${esc(liveLabel(e))}</span>` : ''}` : '<span class="status">Terminé</span>'}`
     : `<span class="hero-time">${hhmm(e.ko)}</span>${end ? `<span class="hero-end">fin vers ${end}</span>` : ''}`;
   const fav = isFavTeam(e.lg, e.h.id) ? e.h.id : isFavTeam(e.lg, e.a.id) ? e.a.id : e[left].id;
   return `<section class="hero${fieldOf(e.lg)}${e.nt ? ' night' : ''}" data-match="${e.lg}:${esc(e.eid)}">
@@ -403,7 +426,7 @@ function slotCard(e) {
       ${teamLogo(e.lg, e[k].id)}<span>${esc(shortName(team(e.lg, e[k].id).n))}</span>${hasScore ? `<b>${score}</b>` : ''}</div>`;
   };
   const end = endTime(e);
-  const info = state === 'live' ? '<span class="live">EN DIRECT</span>' : state === 'done' ? (hasScore ? 'Terminé' : 'Score à venir') : (end ? `fin vers ${end}` : '');
+  const info = state === 'live' ? `<span class="live">EN DIRECT</span>${liveLabel(e) ? ` <span class="live-detail">${esc(liveLabel(e))}</span>` : ''}` : state === 'done' ? (hasScore ? 'Terminé' : 'Score à venir') : (end ? `fin vers ${end}` : '');
   return `<article class="slot-card box${fieldOf(e.lg)}${e.nt ? ' night' : ''}" data-match="${e.lg}:${esc(e.eid)}">
     <div class="sc-teams">${line(left)}${line(right)}</div>
     <div class="sc-side">${e.ch.slice(0, 1).map(c => chTag(c)).join('')}
@@ -839,7 +862,7 @@ function tickerTile(e) {
   // Terminé seulement quand le match est clos (score officiel) ; heure passée sans score : « Score à venir »
   const done = e.st === 'c' && e.hs != null;
   const live = e.st === 'i';
-  const head = live ? `<span class="tk-live">${e.det ? esc(e.det) : 'En direct'}</span>`
+  const head = live ? `<span class="tk-live">${esc(liveLabel(e) || 'En direct')}</span>`
     : done ? 'Terminé'
     : state === 'done' || state === 'live' ? 'Score à venir'
     : `${new Date(e.ko).toDateString() === new Date().toDateString() ? '' : esc(SHORT_DAYS[new Date(e.ko).getDay()]) + ' '}${hhmm(e.ko)}`;
@@ -858,7 +881,7 @@ function renderTicker() {
   el.hidden = !list.length;
   document.body.classList.toggle('has-ticker', !!list.length);
   if (!list.length) { el.innerHTML = ''; return; }
-  const sig = list.map(e => `${e.eid}${e.st}${e.hs}${e.as}${e.det || ''}`).join('|');
+  const sig = list.map(e => `${e.eid}${e.st}${e.hs}${e.as}${liveLabel(e)}`).join('|');
   if (el.dataset.sig === sig) return;  // rien n'a changé : on garde la position de défilement
   const first = !el.dataset.sig;
   el.dataset.sig = sig;
@@ -1343,8 +1366,9 @@ async function pollLive() {
         const st = type.completed ? 'c' : type.state === 'in' ? 'i' : e.st;
         const det = type.state === 'in' ? (type.shortDetail || comp.status?.displayClock || '') : '';
         const hs = score('home'), as = score('away');
-        if (st !== e.st || hs !== e.hs || as !== e.as || det !== e.det) {
-          Object.assign(e, { st, det }, hs != null ? { hs, as } : {});
+        const lp = comp.status?.period || 0, clk = comp.status?.displayClock || '', lst = type.name || '';
+        if (st !== e.st || hs !== e.hs || as !== e.as || det !== e.det || clk !== e.clk || lst !== e.lst) {
+          Object.assign(e, { st, det, lp, clk, lst, clkAt: Date.now() }, hs != null ? { hs, as } : {});
           changed = true;
         }
       });
@@ -1507,7 +1531,7 @@ function matchHead(e, data) {
       ${teamLogo(e.lg, e[k].id)}<div class="ms-name"><b>${esc(nick)}</b><small>${sub}</small></div>
       ${hasScore ? `<span class="ms-score">${sc(k)}${win ? '<i class="ms-win" aria-label="vainqueur"></i>' : ''}</span>` : ''}</div>`;
   };
-  const status = live ? `<span class="live">EN DIRECT</span>${e.det ? `<span class="ms-det">${esc(e.det)}</span>` : ''}`
+  const status = live ? `<span class="live">EN DIRECT</span>${liveLabel(e) ? `<span class="ms-det">${esc(liveLabel(e))}</span>` : ''}`
     : done ? `<b>Terminé</b><span class="ms-det">${esc(cap(SHORT_DAYS[new Date(e.ko).getDay()]))} ${new Date(e.ko).getDate()}/${pad(new Date(e.ko).getMonth() + 1)}</span>`
     : `<b>${hhmm(e.ko)}</b><span class="ms-det">${esc(cap(dayLabel(e.day)))}</span>${endTime(e) ? `<span class="ms-det">fin vers ${endTime(e)}</span>` : ''}`;
   return `<section class="hero ms">

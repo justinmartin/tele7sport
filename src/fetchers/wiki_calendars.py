@@ -8,7 +8,9 @@ elles sont prises automatiquement dès qu'elles existent.
 """
 import logging
 import re
+import json
 import time
+import unicodedata
 from datetime import date, datetime
 from typing import Dict, List, Optional
 from zoneinfo import ZoneInfo
@@ -242,12 +244,26 @@ def _fis_feed(sector: str, season: int) -> list:
     return _fis_cache[(sector, season)]
 
 
+def _plain(s: str) -> str:
+    """Minuscules sans accents ni lettres spéciales (Wisła → wisla, Gröden → groden)."""
+    s = s.lower().translate(str.maketrans({"ł": "l", "ø": "o", "æ": "ae", "ß": "ss", "đ": "d"}))
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+
+
+def _same_place(a: str, b: str) -> bool:
+    """« Mont Tremblant » et « tremblant », « Val Gardena » et « val gardena-groeden südtirol » : un mot significatif en commun."""
+    stop = {"mont", "val", "saint", "st", "la", "le", "les", "de", "di", "am", "im", "an"}
+    wa = {w for w in re.split(r"[^a-z0-9]+", _plain(a)) if len(w) > 2 and w not in stop}
+    wb = {w for w in re.split(r"[^a-z0-9]+", _plain(b)) if len(w) > 2 and w not in stop}
+    return bool(wa & wb)
+
+
 def _with_fis_times(events: List[dict], sector: str, start_year: int) -> List[dict]:
     feed = _fis_feed(sector, start_year + 1)
     for e in events:
-        place = e.get("location", "").lower().split(",")[0].split(" ")[0]
+        place = e.get("location", "").split(",")[0]
         gender = "dames" if " dames" in e["name"] else "hommes" if " hommes" in e["name"] else ""
-        times = sorted(f["time"] for f in feed if f["day"] == e["start"] and place and f["place"].startswith(place)
+        times = sorted(f["time"] for f in feed if f["day"] == e["start"] and place and _same_place(place, f["place"])
                        and (not gender or not f["gender"] or f["gender"] == gender))
         if times:
             e["time"] = times[0]
@@ -304,10 +320,73 @@ def biathlon(start_year: int) -> List[dict]:
             start, end = _range(row[i_date], start_year)
             if not start:
                 continue
-            races = [BIATHLON_FR.get(f, f) for f, mark in zip(formats, row[i_date + 1:])
+            races = [BIATHLON_FR.get(re.sub(r"\s*/\s*", " / ", f), f) for f, mark in zip(formats, row[i_date + 1:])
                      if mark.strip() and f.lower() not in ("detail", "details", "ref.", "ref")]
             out.append({"name": f"Biathlon · {row[i_loc]}", "start": start, "end": end, "location": row[i_loc],
                         "details": f"Étape {row[0]}" + (f" · {', '.join(races)}" if races else "")})
+    return _with_ibu_times(out)
+
+
+IBU_RACE_FR = [("Single Mixed Relay", "Relais mixte simple"), ("Mixed Relay", "Relais mixte"), ("Short Individual", "Individuel court"),
+               ("Individual", "Individuel"), ("Mass Start", "Mass start"), ("Pursuit", "Poursuite"), ("Sprint", "Sprint"), ("Relay", "Relais")]
+
+
+def _ibu_calendar() -> dict:
+    """Page publique du calendrier de l'IBU (biathlonworld.com) : la première course de chaque étape,
+    et le programme détaillé (heure de chaque course) de l'étape en cours."""
+    try:
+        r = requests.get("https://www.biathlonworld.com/calendar", headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+        r.raise_for_status()
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', r.text, re.S)
+        data = json.loads(m.group(1)) if m else {}
+    except Exception as e:
+        logger.info("Calendrier IBU indisponible : %s", e)
+        return {"events": [], "races": []}
+    events, races = [], []
+    def walk(x):
+        if isinstance(x, dict):
+            if x.get("EventId") and x.get("FirstCompetitionDate") and x.get("Level") == 1:
+                events.append(x)
+            if x.get("RaceId") and x.get("StartTime"):
+                races.append(x)
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(data)
+    return {"events": events, "races": races}
+
+
+def _paris(iso: str) -> datetime:
+    return datetime.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Europe/Paris"))
+
+
+def _race_fr(desc: str) -> str:
+    """« Women's 7.5km Sprint » → « Sprint dames 7,5 km »."""
+    sex = "dames" if desc.lower().startswith("women") else "hommes" if desc.lower().startswith("men") else ""
+    kind = next((fr for en, fr in IBU_RACE_FR if en.lower() in desc.lower()), desc)
+    km = re.search(r"([\d.x]+)\s*km", desc)
+    return " ".join(x for x in [kind, sex, (km.group(1).replace(".", ",") + " km") if km and "x" not in km.group(1) else ""] if x)
+
+
+def _with_ibu_times(stages: List[dict]) -> List[dict]:
+    cal = _ibu_calendar()
+    out = []
+    for st in stages:
+        ev = next((e for e in cal["events"] if _same_place(st["location"], e.get("ShortDescription", "") + " " + e.get("Organizer", ""))
+                   and _paris(e["FirstCompetitionDate"]).date() >= st["start"] and _paris(e["FirstCompetitionDate"]).date() <= st["end"]), None)
+        races = [r for r in cal["races"] if ev and r["RaceId"].startswith(ev["EventId"])]
+        if races:  # étape au programme détaillé : une épreuve par course, à son heure
+            for r in sorted(races, key=lambda x: x["StartTime"]):
+                t = _paris(r["StartTime"])
+                out.append({**st, "name": f"Biathlon · {_race_fr(r.get('ShortDescription') or r.get('Description', ''))}",
+                            "start": t.date(), "end": t.date(), "time": t.strftime("%H:%M"), "details": f"{st['location']} · {st['details'].split(' · ')[0]}"})
+            continue
+        if ev:
+            st["time"] = _paris(ev["FirstCompetitionDate"]).strftime("%H:%M")
+            st["details"] += " · 1re course"
+        out.append(st)
     return out
 
 
