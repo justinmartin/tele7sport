@@ -961,3 +961,50 @@ body.has-ticker.no-strip { --top-h: 113px; }
 .skel-hero { height: 150px; margin-top: 18px; border-radius: 8px; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel span, .skel-hero, .slot-card.flash, .tk-tile.flash, .hero-time.flash { animation: none; } }
+
+/* ——— Détails (v39) : filets en transparence, profondeur en sombre, dégradés OKLCH, bords qui fondent ——— */
+:root { --line: rgb(18 18 18 / .12); --line-strong: rgb(18 18 18 / .22); }
+@media (prefers-color-scheme: dark) {
+  /* En sombre, la profondeur vient de surfaces plus claires, pas d'ombres */
+  :root { --line: rgb(255 255 255 / .1); --line-strong: rgb(255 255 255 / .2);
+    --bg: #0e0e10; --card: #1a1a1d; --card-2: #26262a; --veil: rgb(26 26 29 / .86); --veil-hero: rgb(26 26 29 / .8); }
+  .sheet, .search-box { background: #141417; }
+  .hero, .nw-hero { background-color: #1f1f23; }
+}
+/* Dégradé aux couleurs des équipes interpolé en OKLCH : pas de gris boueux entre deux couleurs */
+.hero.tinted { background:
+    linear-gradient(105deg in oklch, color-mix(in oklch, var(--c1) 38%, transparent) 0%, transparent 42%, transparent 58%, color-mix(in oklch, var(--c2) 38%, transparent) 100%),
+    var(--card); }
+/* Bandeaux horizontaux : fondu là où il reste du contenu à faire défiler */
+.fade-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+.fade-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
+.fade-l.fade-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px calc(100% - 36px), transparent); }
+/* Coins imbriqués concentriques : rayon intérieur = rayon extérieur − marge */
+.nw-hero { border-radius: 10px; }
+.nw-hero img { border-radius: 0; }
+.box, .hero { border-radius: 10px; }
+/* Écussons sur fond blanc : se fondent dans le papier en mode clair */
+@media (prefers-color-scheme: light) {
+  .slot-card img, .tk-tile img, .agenda img, .mh-team img { mix-blend-mode: multiply; }
+}
+/* Échange d'icône (étoile) : l'ancienne se floute en partant */
+.fav-star svg { transition: transform .2s, filter .2s, opacity .2s; }
+.fav-star:active svg { filter: blur(3px); opacity: .4; }
+.fav-star[aria-pressed="true"] svg { animation: swap-in .25s ease-out; }
+@keyframes swap-in { from { filter: blur(4px); opacity: 0; transform: scale(.6); } to { filter: none; opacity: 1; transform: none; } }
+/* Épaisseur des pictos alignée sur le texte voisin (gras 700 ≈ trait 2, normal ≈ 1.6) */
+.tab svg { stroke-width: 1.8; }
+.tab.active svg { stroke-width: 2.2; }
+/* Longueur de ligne lisible pour les textes longs */
+.nw-hero p, .note, .empty, .pl-bio, .mx-text { max-width: 65ch; }
+.empty { margin-inline: auto; }
+.empty.small { margin-inline: 0; }
+/* État vide qui explique quoi faire */
+.empty.teach { display: grid; gap: 8px; justify-items: center; padding: 40px 8px; color: var(--text-2); }
+.empty.teach b { font-family: var(--display); font-stretch: 125%; font-style: italic; font-weight: 800; font-size: 20px; color: var(--text); }
+.empty.teach .btn { margin-top: 8px; padding: 0 22px; text-decoration: none; }
+/* Boutons désactivés : visiblement inertes, l'explication est dans l'infobulle */
+button:disabled { opacity: .4; cursor: not-allowed; }
+/* Action destructive isolée et en rouge */
+[data-acc-delete] { color: var(--lose); margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); width: 100%; text-align: left; }
+@media (prefers-reduced-motion: reduce) { .fav-star[aria-pressed="true"] svg { animation: none; } }

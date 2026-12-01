@@ -22,7 +22,7 @@ function checkPseudo(p) {
   if (!PSEUDO_RE.test(p)) throw new AccountError(400, 'Pseudo : 3 à 24 caractères, lettres, chiffres, point, tiret ou tiret bas.');
 }
 function checkPassword(pw) {
-  if (typeof pw !== 'string' || pw.length < 8 || pw.length > 200) throw new AccountError(400, 'Mot de passe : 8 caractères au moins.');
+  if (typeof pw !== 'string' || pw.length < 8 || pw.length > 200) throw new AccountError(400, 'Mot de passe trop court : mets-en 8 caractères au moins.');
 }
 
 async function load(pseudo) {
@@ -41,7 +41,7 @@ function newSession(acc) {
 async function signup(pseudoIn, password) {
   const pseudo = normPseudo(pseudoIn);
   checkPseudo(pseudo); checkPassword(password);
-  if (await load(pseudo)) throw new AccountError(409, 'Ce pseudo est déjà pris.');
+  if (await load(pseudo)) throw new AccountError(409, 'Ce pseudo est déjà pris : essaie une variante, ou passe sur « Connexion » si c’est le tien.');
   const salt = crypto.randomBytes(16).toString('hex');
   const acc = { pseudo, salt, hash: await scrypt(password, salt), created: Date.now(), fails: 0, lockedUntil: 0, sessions: [], data: null };
   const token = newSession(acc);
@@ -52,13 +52,13 @@ async function signup(pseudoIn, password) {
 async function login(pseudoIn, password) {
   const pseudo = normPseudo(pseudoIn);
   const acc = PSEUDO_RE.test(pseudo) ? await load(pseudo) : null;
-  if (!acc) throw new AccountError(401, 'Pseudo ou mot de passe incorrect.');
+  if (!acc) throw new AccountError(401, 'Pseudo ou mot de passe incorrect : vérifie les majuscules et réessaie.');
   if (acc.lockedUntil > Date.now()) throw new AccountError(429, 'Trop d’essais : réessaie dans quelques minutes.');
   if (!same(await scrypt(String(password || ''), acc.salt), acc.hash)) {
     acc.fails = (acc.fails || 0) + 1;
     if (acc.fails >= MAX_FAILS) { acc.lockedUntil = Date.now() + LOCK_MS; acc.fails = 0; }
     await save(acc);
-    throw new AccountError(401, 'Pseudo ou mot de passe incorrect.');
+    throw new AccountError(401, 'Pseudo ou mot de passe incorrect : vérifie les majuscules et réessaie.');
   }
   acc.fails = 0;
   const token = newSession(acc);

@@ -353,7 +353,7 @@ const MONO = {
 };
 const mono = (lg, L) => MONO[lg] || (L.label || '').split(/\s+/).map(w => w[0]).join('').slice(0, 3).toUpperCase();
 
-const noFavs = () => '<p class="empty">Aucune compétition suivie pour l\'instant.<br><button type="button" data-action="open-favs">Choisir mes favoris</button></p>';
+const noFavs = () => '<div class="empty teach"><b>Ton programme commence ici</b><span>Choisis tes compétitions et tes équipes : T7S affiche leurs matchs, la chaîne et l\'heure.</span><button class="btn primary" type="button" data-action="open-favs">Choisir mes favoris</button></div>';
 
 // ---------------------------------------------------------------- pages
 // Rang d'une équipe dans le classement de sa compétition : { rank, size } ou null
@@ -520,7 +520,7 @@ function renderToday() {
   }
   const solo = dayBlock(today, [], { title: false });
   if (solo) return html + solo;
-  html += '<p class="empty">Rien au programme ce soir pour tes équipes.</p>';
+  html += '<p class="empty">Rien au programme ce soir pour tes équipes.<br><button type="button" data-action="open-favs">Suivre d\'autres équipes</button></p>';
   const next = [...new Set(myEvents().filter(e => e.day > today).map(e => e.day))].sort().slice(0, 2);
   return html + next.map(d => dayBlock(d, myEvents().filter(e => e.day === d))).join('');
 }
@@ -552,7 +552,7 @@ function monthView(today) {
     if (d < today) cls.push('past');
     if (d > last) cls.push('out');
     const count = dayEvents(d).length;
-    cells.push(`<button class="${cls.join(' ')}" type="button" data-day="${d}"${d > last ? ' disabled' : ''} aria-label="${esc(dayLabel(d))}${count ? `, ${count} match${count > 1 ? 's' : ''}` : ''}">
+    cells.push(`<button class="${cls.join(' ')}" type="button" data-day="${d}"${d > last ? ' disabled title="Programme pas encore connu"' : ''} aria-label="${esc(dayLabel(d))}${count ? `, ${count} match${count > 1 ? 's' : ''}` : ''}">
       <span class="num">${n === 1 ? `1 ${MONTHS_SHORT[parseDay(d).getMonth()]}` : n}</span><span class="dots">${dots(d)}</span></button>`);
   }
   const used = new Set();
@@ -579,8 +579,8 @@ function weekView(today) {
         <span class="c">${n ? `${n} m.` : '–'}</span></button>`;
     }).join('')}</div>
     <div class="week-nav">
-      <button type="button" data-week="-7"${addDays(start, -1) < cat.range.start ? ' disabled' : ''}>‹ Semaine précédente</button>
-      <button type="button" data-week="7"${addDays(start, 7) > last ? ' disabled' : ''}>Semaine suivante ›</button>
+      <button type="button" data-week="-7"${addDays(start, -1) < cat.range.start ? ' disabled title="Le programme ne remonte pas plus loin"' : ''}>‹ Semaine précédente</button>
+      <button type="button" data-week="7"${addDays(start, 7) > last ? ' disabled title="Programme pas encore connu au-delà"' : ''}>Semaine suivante ›</button>
     </div>`;
 }
 
@@ -2257,11 +2257,15 @@ if (favs && !read('t7s_mig_nations')) {
   write(KEYS.favs, favs); write('t7s_mig_nations', true);
 }
 
+const tabScroll = {};
 $('.tabs').addEventListener('click', ev => {
   const b = ev.target.closest('.tab');
   if (!b) return;
+  // Chaque onglet garde sa position de défilement ; re-toucher l'onglet actif remonte en haut
+  const same = b.dataset.tab === tab;
+  tabScroll[tab] = window.scrollY;
   tab = b.dataset.tab; write(KEYS.tab, tab);
-  render(); window.scrollTo(0, 0);
+  render(); window.scrollTo(0, same ? 0 : (tabScroll[tab] || 0));
   const v = $('#view'); v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter');
 });
 $('#view').addEventListener('click', ev => {
@@ -2512,4 +2516,18 @@ document.addEventListener('keydown', ev => {
       if (v) { v.classList.remove('slide-l', 'slide-r'); void v.offsetWidth; v.classList.add(dx < 0 ? 'slide-l' : 'slide-r'); }
     }
   }, { passive: true });
+})();
+
+// Bandeaux qui défilent à l'horizontale : fondu sur le bord seulement là où il reste du contenu
+(() => {
+  const SEL = '.strip, .ticker, .filters, .nw-sports, .bracket, .mtabs';
+  const edge = el => {
+    const max = el.scrollWidth - el.clientWidth;
+    el.classList.toggle('fade-l', el.scrollLeft > 4);
+    el.classList.toggle('fade-r', max > 4 && el.scrollLeft < max - 4);
+  };
+  document.addEventListener('scroll', ev => { if (ev.target.matches?.(SEL)) edge(ev.target); }, { capture: true, passive: true });
+  const all = () => document.querySelectorAll(SEL).forEach(edge);
+  new MutationObserver(() => requestAnimationFrame(all)).observe(document.body, { childList: true, subtree: true });
+  addEventListener('resize', all); all();
 })();
