@@ -34,12 +34,27 @@ const CHANNEL_LOGOS = [
   [/^dazn$/i, 'dazn.svg'], [/^rmc sport\s*(.*)$/i, 'rmc.png'], [/^ligue 1\+$/i, 'ligue1plus.svg'], [/^prime video$/i, 'prime.svg'],
   [/^max$/i, 'max.svg'], [/^espn$/i, 'espn.svg'], [/^l'[ée]quipe$/i, 'lequipe.svg'],
 ];
+// ---- Mes abonnements : les chaînes que je reçois (les chaînes gratuites sont toujours là)
+const SUB_PROVIDERS = [['Canal+', /^Canal\+/i], ['beIN Sports', /^beIN/i], ['DAZN', /DAZN/i], ['Eurosport', /Eurosport/i], ['RMC Sport', /^RMC/i],
+  ['Prime Video', /Prime/i], ['Max', /^Max$/i], ['NBA League Pass', /League Pass/i], ['ESPN', /^ESPN/i], ['Apple TV', /Apple/i], ['Red Bull TV', /Red Bull/i]];
+const FREE_CH = /^(TF1|France 2|France 3|France 4|France TV|France\.tv|M6|W9|TMC|TFX|6ter|L'Équipe|L'Équipe live|Arte|C8|CStar|TV5Monde)/i;
+let subs = (() => { try { return JSON.parse(localStorage.getItem('t7s_subs') || 'null'); } catch (e) { return null; } })();
+const providerOf = c => (SUB_PROVIDERS.find(([, re]) => re.test(c)) || [])[0] || null;
+const canWatch = c => !subs || FREE_CH.test(c) || subs.includes(providerOf(c));
+const watchable = e => !subs || !e.ch.length || e.ch.some(canWatch);
+function toggleSub(name) {
+  const cur = subs || [];
+  subs = cur.includes(name) ? cur.filter(x => x !== name) : [...cur, name];
+  try { localStorage.setItem('t7s_subs', JSON.stringify(subs)); } catch (e) {}
+}
+
 function chTag(c) {
+  const off = canWatch(c) ? '' : ' off';
   for (const [re, file] of CHANNEL_LOGOS) {
     const m = c.match(re);
-    if (m) return `<span class="chl" title="${esc(c)}"><img src="/channels/${DARK_MQ.matches && DARK_LOGOS[file] || file}" alt="${esc(c)}"${INVERT_DARK.has(file) ? ' class="inv"' : ''}>${m[1] ? `<b>${esc(m[1] === 'Premier League' ? 'PL' : m[1])}</b>` : ''}</span>`;
+    if (m) return `<span class="chl${off}" title="${esc(c)}${off ? ' · pas dans tes abonnements' : ''}"><img src="/channels/${DARK_MQ.matches && DARK_LOGOS[file] || file}" alt="${esc(c)}"${INVERT_DARK.has(file) ? ' class="inv"' : ''}>${m[1] ? `<b>${esc(m[1] === 'Premier League' ? 'PL' : m[1])}</b>` : ''}</span>`;
   }
-  return `<span class="ch" style="background:${chColor(c)}">${esc(c)}</span>`;
+  return `<span class="ch${off}" style="background:${chColor(c)}">${esc(c)}</span>`;
 }
 
 // Bilan « 4V 3N 1D » ou forme « WLLWL » : V/W en vert, D/L en rouge.
@@ -400,19 +415,38 @@ function heroCard(e) {
   const hasScore = e.hs != null && (e.st === 'c' || e.st === 'i');
   const lv = left === 'h' ? e.hs : e.as, rv = left === 'h' ? e.as : e.hs;
   const end = endTime(e);
-  const center = hasScore ? `<span class="hero-time">${lv} - ${rv}</span>${state === 'live' ? `<span class="live">EN DIRECT</span>${liveLabel(e) ? `<span class="live-detail">${esc(liveLabel(e))}</span>` : ''}` : '<span class="status">Terminé</span>'}`
-    : `<span class="hero-time">${hhmm(e.ko)}</span>${end ? `<span class="hero-end">fin vers ${end}</span>` : ''}`;
+  const flash = e.flashUntil > Date.now() ? ' flash' : '';
+  const center = hasScore ? `<span class="hero-time${flash}">${lv} - ${rv}</span>${state === 'live' ? `<span class="live">EN DIRECT</span>${liveLabel(e) ? `<span class="live-detail">${esc(liveLabel(e))}</span>` : ''}` : '<span class="status">Terminé</span>'}`
+    : `<span class="hero-time">${hhmm(e.ko)}</span>${countdownHtml(e)}${end ? `<span class="hero-end">fin vers ${end}</span>` : ''}`;
   const fav = isFavTeam(e.lg, e.h.id) ? e.h.id : isFavTeam(e.lg, e.a.id) ? e.a.id : e[left].id;
-  return `<section class="hero${fieldOf(e.lg)}${e.nt ? ' night' : ''}" data-match="${e.lg}:${esc(e.eid)}">
+  const cl = heroColors(e, left, right);
+  return `<section class="hero${cl ? ' tinted' : fieldOf(e.lg)}${e.nt ? ' night' : ''}${watchable(e) ? '' : ' nosub'}" data-match="${e.lg}:${esc(e.eid)}"${cl ? ` style="--c1:${cl[0]};--c2:${cl[1]}"` : ''}>
     <div class="hero-top"><span>${e.hl ? 'À ne pas rater' : 'Le match du soir'}</span><span>${lgTile(e.lg)}${esc(L.label)}</span></div>
     ${featuredWhy.get(e) && !e.hl ? `<p class="hero-why">${esc(featuredWhy.get(e))}</p>` : ''}
     <div class="hero-row">${side(left)}<div class="hero-mid">${center}</div>${side(right)}</div>
-    ${e.ch.length ? `<div class="hero-ch">${e.ch.map(c => chTag(c)).join('')}</div>` : ''}
+    ${e.ch.length ? `<div class="hero-ch">${e.ch.map(c => chTag(c)).join('')}</div>` : ''}${watchable(e) ? '' : '<p class="nosub-note">Pas dans tes abonnements</p>'}
     <div class="hero-actions">
       ${state === 'upcoming' ? `<button type="button" data-cal="${e.lg}:${esc(e.eid)}">${CAL_ICON}Ajouter à l'agenda</button>` : ''}
       <button type="button" data-team="${esc(fav)}" data-league="${e.lg}">Fiche ${esc(shortName(team(e.lg, fav).n).length > 12 && team(e.lg, fav).a ? team(e.lg, fav).a : shortName(team(e.lg, fav).n))}</button>
     </div>
   </section>`;
+}
+
+// Couleurs des deux équipes pour le dégradé de la carte (catalogue) ; rien si une couleur manque
+function heroColors(e, left, right) {
+  const ok = c => c && /^[0-9a-f]{6}$/i.test(c);
+  const a = e[left].c, b = e[right].c;
+  if (!ok(a) || !ok(b)) return null;
+  return [`#${a}`, `#${b}`];
+}
+// Compte à rebours avant le coup d'envoi (moins de 24 h) : « dans 2 h 14 », avec un anneau qui se remplit
+function countdownHtml(e) {
+  const ms = new Date(e.ko).getTime() - Date.now();
+  if (ms <= 0 || ms > 24 * 3600e3) return '';
+  const h = Math.floor(ms / 3600e3), m = Math.floor(ms % 3600e3 / 60e3);
+  const txt = h ? `dans ${h} h ${String(m).padStart(2, '0')}` : `dans ${m} min`;
+  const frac = 1 - ms / (24 * 3600e3), C = 2 * Math.PI * 7;
+  return `<span class="countdown"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" class="cd-bg"/><circle cx="9" cy="9" r="7" class="cd-fg" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}"/></svg>${txt}</span>`;
 }
 
 // Une carte compacte du fil horaire : logos, noms, chaîne, compétition et fin estimée.
@@ -427,7 +461,7 @@ function slotCard(e) {
   };
   const end = endTime(e);
   const info = state === 'live' ? `<span class="live">EN DIRECT</span>${liveLabel(e) ? ` <span class="live-detail">${esc(liveLabel(e))}</span>` : ''}` : state === 'done' ? (hasScore ? 'Terminé' : 'Score à venir') : (end ? `fin vers ${end}` : '');
-  return `<article class="slot-card box${fieldOf(e.lg)}${e.nt ? ' night' : ''}" data-match="${e.lg}:${esc(e.eid)}">
+  return `<article class="slot-card box${fieldOf(e.lg)}${e.nt ? ' night' : ''}${e.flashUntil > Date.now() ? ' flash' : ''}${watchable(e) ? '' : ' nosub'}" data-match="${e.lg}:${esc(e.eid)}">
     <div class="sc-teams">${line(left)}${line(right)}</div>
     <div class="sc-side">${e.ch.slice(0, 1).map(c => chTag(c)).join('')}
       ${state === 'upcoming' ? `<button class="cal-add" type="button" data-cal="${e.lg}:${esc(e.eid)}" aria-label="Ajouter à mon agenda">${CAL_ICON}</button>` : ''}</div>
@@ -450,13 +484,32 @@ function timeline(list) {
   }).join('');
 }
 
+// Le matin (avant 14 h) : les résultats de la nuit de mes équipes (matchs finis entre 22 h et 9 h)
+function overnightHtml() {
+  const now = new Date();
+  if (now.getHours() >= 14 || !cat) return '';
+  const from = new Date(now); from.setDate(from.getDate() - 1); from.setHours(22, 0, 0, 0);
+  const to = new Date(now); to.setHours(9, 0, 0, 0);
+  const list = cat.events.filter(e => { const t = new Date(e.ko); return t >= from && t <= to && e.hs != null && e.st === 'c' && (isFavTeam(e.lg, e.h.id) || isFavTeam(e.lg, e.a.id)); })
+    .sort((a, b) => a.ko.localeCompare(b.ko));
+  if (!list.length) return '';
+  const row = e => {
+    const L = league(e.lg), [l, r] = US_SPORTS.has(L.sport) ? ['a', 'h'] : ['h', 'a'];
+    const sc = k => (k === 'h' ? e.hs : e.as), w = k => sc(k) > sc(k === 'h' ? 'a' : 'h');
+    const nm = k => { const n = team(e.lg, e[k].id).n; return US_SPORTS.has(L.sport) && n.split(' ').length > 1 ? n.split(' ').pop() : shortName(n); };
+    const side = k => `<span class="on-team${w(k) ? ' win' : ''}${isFavTeam(e.lg, e[k].id) ? ' mine' : ''}">${teamLogo(e.lg, e[k].id)}<span>${esc(nm(k))}</span><b>${sc(k)}</b></span>`;
+    return `<button type="button" class="on-row" data-match="${e.lg}:${esc(e.eid)}">${side(l)}${side(r)}</button>`;
+  };
+  return `<section class="overnight"><div class="on-head">${MOON}<b>Pendant que tu dormais</b><small>${list.length} match${list.length > 1 ? 's' : ''}</small></div>${list.map(row).join('')}</section>`;
+}
+
 function renderToday() {
   const today = tvToday();
   if (!favs.leagues.length && !favs.cycling.length) return pageHead(cap(dayLabel(today)), 'Ce soir') + installTip() + noFavs();
   const list = myEvents().filter(e => e.day === today);
   const nightCount = list.filter(e => e.nt).length;
   const summary = list.length ? `${list.length} match${list.length > 1 ? 's' : ''} pour tes équipes${nightCount ? ` · ${nightCount} cette nuit` : ''}` : '';
-  let html = pageHead(cap(dayLabel(today)), 'Ce soir') + (summary ? `<p class="page-sub">${summary}</p>` : '') + installTip();
+  let html = pageHead(cap(dayLabel(today)), 'Ce soir') + (summary ? `<p class="page-sub">${summary}</p>` : '') + installTip() + overnightHtml();
   if (list.length) {
     const hero = featured(list);
     html += heroCard(hero) + timeline(list.filter(e => e !== hero));
@@ -785,7 +838,7 @@ function renderNews() {
   loadNews();
   let html = pageHead(filter !== 'all' ? `${NEWS_SPORT_LABELS[newsSportOf(filter)] || ''} · d'après le bandeau` : 'Tes sports et tes équipes', 'Actu');
   if (filter === 'all') html += `<div class="seg two">${[['mine', 'Pour toi'], ['all', 'Toute l\'actu']].map(([v, l]) => `<button type="button" class="${newsMode === v ? 'on' : ''}" data-newsmode="${v}">${l}</button>`).join('')}</div>`;
-  if (!newsData) return html + `<p class="empty">${newsFailedAt ? 'Actu indisponible pour l\'instant, réessaie dans un moment.' : 'Chargement de l\'actu…'}</p>`;
+  if (!newsData) return html + `<p class="empty">${newsFailedAt ? 'Actu indisponible pour l\'instant, réessaie dans un moment.' : '…'}</p>`;
   html += `<input class="search nw-search" type="search" placeholder="Chercher (Mbappé, Stade Toulousain, mercato…)" value="${esc(newsQuery)}" data-action="news-search" autocomplete="off">`;
   // Sports : seulement ceux qui ont des articles (dans « Pour toi » : ceux de mes favoris)
   if (filter === 'all') {
@@ -838,7 +891,7 @@ function render() {
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.body.classList.toggle('no-strip', tab === 'standings');
   const view = $('#view');
-  if (!cat) { view.innerHTML = '<p class="empty">Chargement du programme…</p>'; return; }
+  if (!cat) { view.innerHTML = `<div class="skel-hero"></div>${skel(6)}`; return; }
   view.innerHTML = offlineBanner() + { today: renderToday, week: renderCalendar, results: renderResults, standings: renderStandings, news: renderNews }[tab]();
   $('#updated').textContent = ago(cat.generated_at);
   renderStrip();
@@ -872,7 +925,7 @@ function tickerTile(e) {
     const abbr = t.a && t.a.length <= 4 ? t.a : shortName(t.n).slice(0, 3).toUpperCase();
     return `<div class="tk-row${lose ? ' lose' : ''}${isFavTeam(e.lg, e[side].id) ? ' mine' : ''}">${teamLogo(e.lg, e[side].id)}<span>${esc(abbr)}</span>${(done || live) && score(side) != null ? `<b>${score(side)}</b>` : ''}</div>`;
   };
-  return `<button type="button" class="tk-tile${live ? ' is-live' : ''}" data-match="${e.lg}:${esc(e.eid)}"><div class="tk-rows">${row(top)}${row(bot)}</div><div class="tk-head">${head}</div></button>`;
+  return `<button type="button" class="tk-tile${live ? ' is-live' : ''}${e.flashUntil > Date.now() ? ' flash' : ''}" data-match="${e.lg}:${esc(e.eid)}"><div class="tk-rows">${row(top)}${row(bot)}</div><div class="tk-head">${head}</div></button>`;
 }
 function renderTicker() {
   const el = $('#ticker');
@@ -942,6 +995,9 @@ function renderFavs() {
   Object.values(bySport).forEach(list => list.sort((a, b) => (b[1].active !== false) - (a[1].active !== false)));
   let html = `<input class="search team-search" type="search" placeholder="Chercher une équipe (PSG, Lakers, Stade Toulousain…)" value="${esc(favQuery)}" data-action="team-search" autocomplete="off">
     <div id="team-results">${teamResults()}</div>`;
+  html += `<section class="subs"><h3>Mes abonnements</h3><p class="note">Coche les chaînes que tu reçois : les matchs que tu ne peux pas voir seront signalés. Les chaînes gratuites (TF1, France TV, M6, L'Équipe…) comptent toujours.</p>
+    <div class="subs-list">${SUB_PROVIDERS.map(([n]) => `<button type="button" class="sub-chip${subs && subs.includes(n) ? ' on' : ''}" data-action="sub" data-sub="${esc(n)}">${esc(n)}</button>`).join('')}</div>
+    ${subs ? '<button type="button" class="text-btn small" data-action="sub-reset">Ne plus filtrer par abonnement</button>' : ''}</section>`;
   html += account
     ? `<p class="note" style="margin-top:14px">Synchronisés avec le compte <strong>${esc(account.pseudo)}</strong>.</p>`
     : `<section class="acc-pitch box f-soccer"><h3>Tes favoris, partout</h3><p>Crée un compte pour les retrouver sur tous tes appareils.</p>
@@ -1267,6 +1323,8 @@ async function subscribeCalendar() {
 
 function onFavAction(el) {
   const lg = el.dataset.league, action = el.dataset.action;
+  if (action === 'sub') { toggleSub(el.dataset.sub); renderFavs(); render(); return; }
+  if (action === 'sub-reset') { subs = null; try { localStorage.removeItem('t7s_subs'); } catch (e) {} renderFavs(); render(); return; }
   const f = lg && favFor(lg);
   if (action === 'toggle') {
     if (f) { favs.leagues = favs.leagues.filter(x => x.league !== lg); if (openLeague === lg) openLeague = null; }
@@ -1368,6 +1426,7 @@ async function pollLive() {
         const hs = score('home'), as = score('away');
         const lp = comp.status?.period || 0, clk = comp.status?.displayClock || '', lst = type.name || '';
         if (st !== e.st || hs !== e.hs || as !== e.as || det !== e.det || clk !== e.clk || lst !== e.lst) {
+          if (hs != null && e.hs != null && (hs !== e.hs || as !== e.as)) e.flashUntil = Date.now() + 6000;  // le score vient de changer
           Object.assign(e, { st, det, lp, clk, lst, clkAt: Date.now() }, hs != null ? { hs, as } : {});
           changed = true;
         }
@@ -1882,7 +1941,7 @@ async function openPlayer(lg, id) {
   if (!L?.espn || !id) return;
   $('#player').hidden = false; document.body.classList.add('sheet-open');
   const body = $('#player-body');
-  body.innerHTML = '<p class="empty small">Chargement de la fiche…</p>';
+  body.innerHTML = `<div class="skel-hero"></div>${skel(6)}`;
   body.scrollTop = 0;
   const [bio, ov] = await Promise.all([
     fetch(espnUrl(`${L.espn}/athletes/${id}`)).then(r => r.ok ? r.json() : null).catch(() => null),
@@ -1927,7 +1986,7 @@ async function openMatch(key) {
   if (!e) return;
   const token = ++matchToken;
   const body = $('#match-body');
-  body.innerHTML = matchHead(e) + matchInfo(e) + (league(lg).espn || lg === 'euroleague' ? '<p class="empty small">Chargement des détails…</p>' : '');
+  body.innerHTML = matchHead(e) + matchInfo(e) + (league(lg).espn || lg === 'euroleague' ? skel(5) : '');
   body.scrollTop = 0;
   $('#match').classList.remove('head-hidden');
   $('#match').hidden = false; document.body.classList.add('sheet-open');
@@ -2372,3 +2431,85 @@ document.addEventListener('click', ev => {
   else if (!$('#favs').hidden) closeFavs();
   else if (!$('#account').hidden) closeAccount();
 });
+
+
+// ---------------------------------------------------------------- squelettes de chargement
+function skel(rows = 4) { return `<div class="skel" aria-label="Chargement">${Array.from({ length: rows }, (_, i) => `<span style="width:${[92, 70, 84, 58, 76][i % 5]}%"></span>`).join('')}</div>`; }
+
+// ---------------------------------------------------------------- recherche globale (loupe, ⌘K ou « / »)
+const plainLow = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function openSearch() {
+  $('#search').hidden = false;
+  const i = $('#search-input'); i.value = ''; renderSearch(''); setTimeout(() => i.focus(), 30);
+}
+function closeSearch() { $('#search').hidden = true; }
+function renderSearch(q) {
+  const box = $('#search-results'), n = plainLow(q).trim();
+  if (!n) { box.innerHTML = '<p class="sr-hint">Cherche une équipe (PSG, Lakers, Toulouse…) ou une compétition (Top 14, C1…).</p>'; return; }
+  const teams = [];
+  Object.entries(cat.leagues).forEach(([lg, L]) => Object.entries(L.teams || {}).forEach(([id, t]) => {
+    const hay = plainLow(`${t.n} ${t.a || ''}`);
+    if (hay.includes(n)) teams.push({ lg, id, t, L, score: plainLow(t.n).startsWith(n) ? 0 : 1 });
+  }));
+  teams.sort((a, b) => a.score - b.score || (b.L.active !== false) - (a.L.active !== false) || a.t.n.localeCompare(b.t.n));
+  const comps = Object.entries(cat.leagues).filter(([id, L]) => plainLow(`${L.label} ${STRIP_LABELS[id] || ''}`).includes(n)).slice(0, 5);
+  const now = Date.now();
+  const games = cat.events.filter(e => new Date(e.ko) > now - 3 * 3600e3 && [e.h, e.a].some(s => plainLow(team(e.lg, s.id).n).includes(n)))
+    .sort((a, b) => a.ko.localeCompare(b.ko)).slice(0, 4);
+  let html = '';
+  if (games.length) html += `<div class="sr-title">Prochains matchs</div>${games.map(e => `<button type="button" class="sr-item" data-sr-match="${e.lg}:${esc(e.eid)}">${teamLogo(e.lg, e.h.id)}<span><b>${esc(shortName(team(e.lg, e.h.id).n))} – ${esc(shortName(team(e.lg, e.a.id).n))}</b><small>${esc(league(e.lg).label)} · ${esc(cap(dayLabel(e.day)))} ${hhmm(e.ko)}</small></span></button>`).join('')}`;
+  if (teams.length) html += `<div class="sr-title">Équipes</div>${teams.slice(0, 8).map(x => `<button type="button" class="sr-item" data-sr-team="${esc(x.id)}" data-sr-lg="${x.lg}">${x.t.l ? pic(x.t.l, 'alt=""') : '<span class="noimg"></span>'}<span><b>${esc(x.t.n)}</b><small>${esc(x.L.label)}${isFavTeam(x.lg, x.id) ? ' · dans tes favoris' : ''}</small></span></button>`).join('')}`;
+  if (comps.length) html += `<div class="sr-title">Compétitions</div>${comps.map(([id, L]) => `<button type="button" class="sr-item" data-sr-comp="${id}">${lgTile(id)}<span><b>${esc(L.label)}</b><small>${favFor(id) ? 'Suivie · voir ses matchs' : 'Voir ses matchs et son classement'}</small></span></button>`).join('')}`;
+  box.innerHTML = html || '<p class="sr-hint">Aucun résultat.</p>';
+}
+$('#open-search').addEventListener('click', openSearch);
+$('#search-input').addEventListener('input', ev => renderSearch(ev.target.value));
+$('#search').addEventListener('click', ev => {
+  if (ev.target === $('#search')) return closeSearch();
+  const m = ev.target.closest('[data-sr-match]'), t = ev.target.closest('[data-sr-team]'), c = ev.target.closest('[data-sr-comp]');
+  if (m) { closeSearch(); openMatch(m.dataset.srMatch); }
+  else if (t) { closeSearch(); openTeam(t.dataset.srLg, t.dataset.srTeam); }
+  else if (c) { closeSearch(); filter = c.dataset.srComp; tab = 'week'; write(KEYS.tab, tab); render(); window.scrollTo(0, 0); }
+});
+document.addEventListener('keydown', ev => {
+  const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '');
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); $('#search').hidden ? openSearch() : closeSearch(); }
+  else if (ev.key === '/' && !typing && $('#search').hidden) { ev.preventDefault(); openSearch(); }
+  else if (ev.key === 'Escape' && !$('#search').hidden) closeSearch();
+  else if (ev.key === 'Enter' && !$('#search').hidden) { const first = $('#search-results .sr-item'); if (first) first.click(); }
+});
+
+// ---------------------------------------------------------------- gestes : glisser entre les jours, tirer pour rafraîchir
+(function gestures() {
+  let x0 = 0, y0 = 0, pulling = false, dy = 0;
+  const ptr = $('#ptr');
+  window.addEventListener('touchstart', ev => {
+    if (document.body.classList.contains('sheet-open') || !$('#search').hidden) return;
+    x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; dy = 0;
+    pulling = window.scrollY <= 0;
+  }, { passive: true });
+  window.addEventListener('touchmove', ev => {
+    if (!pulling) return;
+    dy = ev.touches[0].clientY - y0;
+    if (dy > 0 && Math.abs(ev.touches[0].clientX - x0) < dy) {
+      const p = Math.min(dy / 90, 1);
+      ptr.style.opacity = p; ptr.style.transform = `translate(-50%, ${Math.min(dy * 0.5, 50)}px) rotate(${p * 200}deg)`;
+    }
+  }, { passive: true });
+  window.addEventListener('touchend', ev => {
+    const t = ev.changedTouches[0], dx = t.clientX - x0, ddy = t.clientY - y0;
+    if (pulling && ddy > 90 && Math.abs(dx) < ddy) {
+      ptr.classList.add('spin');
+      load({ manual: true }).finally(() => { ptr.classList.remove('spin'); ptr.style.opacity = 0; ptr.style.transform = ''; });
+    } else { ptr.style.opacity = 0; ptr.style.transform = ''; }
+    pulling = false;
+    // Calendrier : glisser à gauche / à droite change de jour
+    if (tab === 'week' && !document.body.classList.contains('sheet-open') && Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(ddy) && selDay) {
+      const next = addDays(selDay, dx < 0 ? 1 : -1);
+      if (cat?.range && (next < cat.range.start || next > cat.range.end)) return;
+      selDay = next; render();
+      const v = $('#cal-list');
+      if (v) { v.classList.remove('slide-l', 'slide-r'); void v.offsetWidth; v.classList.add(dx < 0 ? 'slide-l' : 'slide-r'); }
+    }
+  }, { passive: true });
+})();

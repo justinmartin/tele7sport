@@ -58,6 +58,9 @@
       </a>
       <div class="top-actions">
         <span class="updated" id="updated"></span>
+        <button class="icon-btn" id="open-search" type="button" aria-label="Rechercher (⌘K)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        </button>
         <button class="icon-btn" id="refresh" type="button" aria-label="Actualiser">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>
         </button>
@@ -71,6 +74,14 @@
     <nav class="strip" id="strip" aria-label="Mes compétitions"></nav>
   </header>
 
+  <div class="ptr" id="ptr" aria-hidden="true"><svg viewBox="-6 -2 222 104"><g transform="skewX(-14)"><path fill="currentColor" d="M0 0h64v24H44v76H20V24H0z"/><path fill="#c3a6e6" d="M72 0h64v24l-36 76H76l34-76H72z"/><path fill="currentColor" d="M152 0h56v24h-40v14h32l8 8v46l-8 8h-56V76h40V62h-32l-8-8V8z"/></g></svg></div>
+  <div class="search-overlay" id="search" role="dialog" aria-modal="true" aria-label="Recherche" hidden>
+    <div class="search-box">
+      <div class="search-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="search-input" type="search" placeholder="Équipe, compétition…" autocomplete="off" spellcheck="false"><kbd>Échap</kbd></div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
   <main id="view" aria-live="polite"></main>
 
   <nav class="tabs" aria-label="Sections">
