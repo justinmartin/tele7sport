@@ -2263,6 +2263,9 @@ $('.tabs').addEventListener('click', ev => {
   if (!b) return;
   // Chaque onglet garde sa position de défilement ; re-toucher l'onglet actif remonte en haut
   const same = b.dataset.tab === tab;
+  const order = [...document.querySelectorAll('.tabs .tab')].map(x => x.dataset.tab);
+  const dir = Math.sign(order.indexOf(b.dataset.tab) - order.indexOf(tab));
+  $('#view').style.setProperty('--dx', `${dir * 18}px`);
   tabScroll[tab] = window.scrollY;
   tab = b.dataset.tab; write(KEYS.tab, tab);
   render(); window.scrollTo(0, same ? 0 : (tabScroll[tab] || 0));
@@ -2442,6 +2445,7 @@ function skel(rows = 4) { return `<div class="skel" aria-label="Chargement">${Ar
 
 // ---------------------------------------------------------------- recherche globale (loupe, ⌘K ou « / »)
 const plainLow = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const KEYS_RECENT = 't7s_recent_search';
 function openSearch() {
   $('#search').hidden = false;
   const i = $('#search-input'); i.value = ''; renderSearch(''); setTimeout(() => i.focus(), 30);
@@ -2449,7 +2453,14 @@ function openSearch() {
 function closeSearch() { $('#search').hidden = true; }
 function renderSearch(q) {
   const box = $('#search-results'), n = plainLow(q).trim();
-  if (!n) { box.innerHTML = '<p class="sr-hint">Cherche une équipe (PSG, Lakers, Toulouse…) ou une compétition (Top 14, C1…).</p>'; return; }
+  if (!n) {
+    const recent = (read(KEYS_RECENT) || []);
+    const mine = favs.leagues.flatMap(f => f.mode === 'teams' ? f.teams.map(id => [f.league, id]) : []).filter(([lg, id]) => team(lg, id)?.n).slice(0, 8);
+    let html = recent.length ? `<div class="sr-title">Récents</div>${recent.join('')}` : '';
+    if (mine.length) html += `<div class="sr-title">Mes équipes</div>${mine.map(([lg, id]) => { const t = team(lg, id); return `<button type="button" class="sr-item" data-sr-team="${esc(id)}" data-sr-lg="${lg}">${t.l ? pic(t.l, 'alt=""') : '<span class="noimg"></span>'}<span><b>${esc(t.n)}</b><small>${esc(league(lg).label)}</small></span></button>`; }).join('')}`;
+    box.innerHTML = html + '<p class="sr-hint">Cherche une équipe (PSG, Lakers, Toulouse…) ou une compétition (Top 14, C1…).</p>';
+    return;
+  }
   const teams = [];
   Object.entries(cat.leagues).forEach(([lg, L]) => Object.entries(L.teams || {}).forEach(([id, t]) => {
     const hay = plainLow(`${t.n} ${t.a || ''}`);
@@ -2471,6 +2482,11 @@ $('#search-input').addEventListener('input', ev => renderSearch(ev.target.value)
 $('#search').addEventListener('click', ev => {
   if (ev.target === $('#search')) return closeSearch();
   const m = ev.target.closest('[data-sr-match]'), t = ev.target.closest('[data-sr-team]'), c = ev.target.closest('[data-sr-comp]');
+  const it = ev.target.closest('.sr-item');
+  if (it) {  // garde les 5 dernières recherches (le bouton tel qu'affiché, construit par l'app)
+    const key = x => x.replace(/<small>.*?<\/small>/, '');
+    write(KEYS_RECENT, [it.outerHTML, ...(read(KEYS_RECENT) || []).filter(h => key(h) !== key(it.outerHTML))].slice(0, 5));
+  }
   if (m) { closeSearch(); openMatch(m.dataset.srMatch); }
   else if (t) { closeSearch(); openTeam(t.dataset.srLg, t.dataset.srTeam); }
   else if (c) { closeSearch(); filter = c.dataset.srComp; tab = 'week'; write(KEYS.tab, tab); render(); window.scrollTo(0, 0); }
@@ -2504,7 +2520,11 @@ document.addEventListener('keydown', ev => {
     const t = ev.changedTouches[0], dx = t.clientX - x0, ddy = t.clientY - y0;
     if (pulling && ddy > 90 && Math.abs(dx) < ddy) {
       ptr.classList.add('spin');
-      load({ manual: true }).finally(() => { ptr.classList.remove('spin'); ptr.style.opacity = 0; ptr.style.transform = ''; });
+      const before = $('#view').innerHTML + ($('#ticker')?.dataset.sig || '');
+      load({ manual: true }).finally(() => {
+        ptr.classList.remove('spin'); ptr.style.opacity = 0; ptr.style.transform = '';
+        if ($('#view').innerHTML + ($('#ticker')?.dataset.sig || '') === before) toast('À jour : rien de nouveau');
+      });
     } else { ptr.style.opacity = 0; ptr.style.transform = ''; }
     pulling = false;
     // Calendrier : glisser à gauche / à droite change de jour
@@ -2530,4 +2550,43 @@ document.addEventListener('keydown', ev => {
   const all = () => document.querySelectorAll(SEL).forEach(edge);
   new MutationObserver(() => requestAnimationFrame(all)).observe(document.body, { childList: true, subtree: true });
   addEventListener('resize', all); all();
+})();
+
+// Fiches : tirer vers le bas (depuis le haut du contenu) pour fermer
+(() => {
+  const CLOSE = { favs: () => closeFavs(), account: () => closeAccount(), team: () => closeTeam(), player: () => closePlayer(), match: () => closeMatch() };
+  let sh = null, y0 = 0, x0 = 0, dy = 0;
+  document.addEventListener('touchstart', ev => {
+    const s = ev.target.closest('.sheet');
+    if (!s || !CLOSE[s.id] || matchMedia('(min-width: 1024px)').matches) return;
+    const body = s.querySelector('.sheet-body');
+    if (body && body.scrollTop > 0 && !ev.target.closest('.sheet-head')) return;
+    if (ev.target.closest('.strip, .ticker, .mtabs, .bx-scroll, .bracket, input, select')) return;
+    sh = s; y0 = ev.touches[0].clientY; x0 = ev.touches[0].clientX; dy = 0;
+  }, { passive: true });
+  document.addEventListener('touchmove', ev => {
+    if (!sh) return;
+    dy = ev.touches[0].clientY - y0;
+    if (dy < 0 || Math.abs(ev.touches[0].clientX - x0) > dy) { if (dy < -4) { sh.style.transform = ''; sh = null; } return; }
+    sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!sh) return;
+    const s = sh; sh = null;
+    s.style.transition = 'transform .22s ease-out';
+    if (dy > 120) {
+      s.style.transform = 'translateY(100%)';
+      setTimeout(() => { CLOSE[s.id](); s.style.transform = ''; s.style.transition = ''; }, 200);
+    } else { s.style.transform = ''; setTimeout(() => { s.style.transition = ''; }, 230); }
+  });
+})();
+
+// Bouton « Retour en haut » après un long défilement
+(() => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'to-top'; b.hidden = true; b.setAttribute('aria-label', 'Retour en haut');
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  document.body.appendChild(b);
+  b.addEventListener('click', () => window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+  addEventListener('scroll', () => { b.hidden = window.scrollY < 1400; }, { passive: true });
 })();

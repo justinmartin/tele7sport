@@ -1008,3 +1008,44 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 /* Action destructive isolée et en rouge */
 [data-acc-delete] { color: var(--lose); margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); width: 100%; text-align: left; }
 @media (prefers-reduced-motion: reduce) { .fav-star[aria-pressed="true"] svg { animation: none; } }
+
+/* ——— Finitions (v40) ——— */
+/* 1. Chiffres de même largeur partout : rien ne bouge quand un score change */
+.tk-tile, .hero-time, .countdown, .live-detail, .tk-live, .updated, .ag-date, .standings, .bx-table, .pl-stats { font-variant-numeric: tabular-nums; }
+/* 2. Gris secondaire plus lisible sur le papier */
+:root { --text-3: #6c6c73; }
+@media (prefers-color-scheme: dark) { :root { --text-3: #8c8c94; } }
+/* 3. Moins de traits : les listes se séparent par l'espace */
+.nw-row { border-bottom: 0; padding: 12px 0; }
+.nw-item { border-bottom: 0; }
+.ag-day { border-bottom: 0; padding: 10px 0; }
+/* 4. Le titre du jour reste en haut pendant qu'on fait défiler ses matchs */
+.day-title { position: sticky; top: calc(var(--safe-top) + var(--top-h)); z-index: 3; background: var(--bg); padding-bottom: 8px; }
+/* 5. Changement d'onglet : fondu avec un glissement dans le sens de l'onglet choisi */
+@keyframes page-in { from { opacity: 0; transform: translateX(var(--dx, 0px)) translateY(4px); } }
+main.enter { animation: page-in .24s cubic-bezier(.2, .7, .3, 1); }
+/* 6. Fiche tirée vers le bas : elle suit le doigt */
+.sheet { will-change: transform; }
+/* 7. Score qui change : le chiffre roule vers le haut */
+@keyframes roll { 0% { transform: translateY(70%); opacity: 0; filter: blur(2px); } 60% { opacity: 1; filter: none; } 100% { transform: none; } }
+.hero-time.flash, .slot-card.flash .mscore, .tk-tile.flash .tk-rows b { display: inline-block; animation: roll .45s cubic-bezier(.2, .8, .3, 1.2), text-flash 1.2s ease-in-out .45s 2; }
+/* 8. Tout ce qui se touche s'enfonce un peu */
+.btn, .tk-tile, .nw-row, .nw-hero, .sr-item, .fav-star, .follow-pill, .team-chip, .sub-chip { transition: transform .12s ease, background-color .15s; }
+.btn:active, .tk-tile:active, .nw-row:active, .nw-hero:active, .follow-pill:active, .team-chip:active, .sub-chip:active { transform: scale(.97); }
+.hero:active { transform: scale(.99); }
+.hero { transition: transform .12s ease; }
+/* 9. Courbes d'arrondi continues (façon iOS) là où le navigateur sait faire */
+@supports (corner-shape: squircle) {
+  .box, .hero, .nw-hero, .search-box, .btn, .ag-item { corner-shape: squircle; }
+  .box, .hero, .nw-hero { border-radius: 18px; }
+}
+/* 10. « Le match du soir » : ombre teintée aux couleurs des deux équipes */
+.hero.tinted { box-shadow: -14px 18px 36px -22px color-mix(in oklch, var(--c1) 70%, transparent), 14px 18px 36px -22px color-mix(in oklch, var(--c2) 70%, transparent); }
+/* 12. Bandeau des résultats vide : il disparaît vraiment */
+.ticker[hidden] { display: none; }
+/* 13. Retour en haut */
+.to-top { position: fixed; right: 16px; bottom: calc(var(--safe-bottom) + 84px); z-index: 18; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; background: var(--text); color: var(--bg); border: 0; box-shadow: 0 6px 18px rgb(0 0 0 / .25); animation: up .2s ease-out; }
+.to-top[hidden] { display: none; }
+.to-top svg { width: 20px; height: 20px; }
+@media (min-width: 1024px) { .to-top { bottom: 24px; right: 24px; } }
+@media (prefers-reduced-motion: reduce) { main.enter, .hero-time.flash, .slot-card.flash .mscore, .tk-tile.flash .tk-rows b, .to-top { animation: none; } }
