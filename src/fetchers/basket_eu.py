@@ -45,7 +45,8 @@ def _get(url: str, **params):
         try:
             r = requests.get(url, params=params, headers=HEADERS, timeout=20)
             if r.status_code == 429:  # limite de la clé gratuite : on patiente
-                time.sleep(int(r.headers.get("Retry-After") or 15 * (attempt + 1)))
+                # Retry-After peut valoir une heure : on plafonne, sinon toute la mise à jour dépasse son temps
+                time.sleep(min(int(r.headers.get("Retry-After") or 15 * (attempt + 1)), 20))
                 continue
             r.raise_for_status()
             return r.json()
@@ -131,8 +132,14 @@ def _el_events(cfg: dict, league_id: str, start: date, end: date, today: date) -
 _tsdb_cache: Dict[str, list] = {}
 
 
+_tsdb_deadline = [0.0]
+_tsdb_full: Dict[tuple, list] = {}
+
+
 def _tsdb_round(lid: str, season: str, rnd: int) -> list:
     key = f"{lid}:{season}:{rnd}"
+    if key not in _tsdb_cache and time.time() > _tsdb_deadline[0]:
+        raise TimeoutError("TheSportsDB trop lent : Betclic Élite sautée cette fois")
     if key not in _tsdb_cache:
         time.sleep(2.1)  # 30 requêtes/minute au plus avec la clé gratuite
         data = _get(f"{TSDB}/eventsround.php", id=lid, r=rnd, s=season) or {}
@@ -144,7 +151,10 @@ def _tsdb_all(cfg: dict, today: date, until: date) -> list:
     """Toutes les journées depuis la 1re jusqu'à celle qui dépasse `until`."""
     lid, y = str(cfg["tsdb_id"]), _season_start(today)
     season = f"{y}-{y + 1}"
+    if (lid, season) in _tsdb_full:  # déjà chargée pour les matchs : le classement réutilise la même liste
+        return _tsdb_full[(lid, season)]
     games, empty = [], 0
+    _tsdb_deadline[0] = time.time() + 150  # 2 min 30 au plus pour toute la saison
     for rnd in range(1, 41):
         evs = _tsdb_round(lid, season, rnd)
         if not evs:
@@ -156,6 +166,7 @@ def _tsdb_all(cfg: dict, today: date, until: date) -> list:
         games.extend(evs)
         if min(e.get("dateEvent") or "9999" for e in evs) > until.isoformat():
             break
+    _tsdb_full[(lid, season)] = games
     return games
 
 
@@ -228,7 +239,10 @@ def fetch_events(league_id: str, cfg: dict, start: date, end: date, today: Optio
     if cfg.get("source") == "euroleague":
         return _el_events(cfg, league_id, start, end, today)
     if cfg.get("source") == "thesportsdb":
-        return _tsdb_events(cfg, league_id, start, end, today)
+        try:
+            return _tsdb_events(cfg, league_id, start, end, today)
+        except TimeoutError as e:
+            logger.warning("%s", e)
     return []
 
 
@@ -236,7 +250,11 @@ def get_table(league_id: str, cfg: dict, today: date) -> Optional[dict]:
     if cfg.get("source") == "euroleague":
         return _el_table(today)
     if cfg.get("source") == "thesportsdb":
-        entries = _tsdb_table(_tsdb_all(cfg, today, today))
+        try:
+            entries = _tsdb_table(_tsdb_all(cfg, today, today))
+        except TimeoutError as e:
+            logger.warning("%s", e)
+            return None
         if not any(e["played"] for e in entries):
             return None
         y = _season_start(today)

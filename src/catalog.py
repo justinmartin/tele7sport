@@ -320,4 +320,29 @@ def build_catalog(today: date) -> dict:
         json.dump(catalog, f, ensure_ascii=False, separators=(",", ":"))
     logger.info("📱 Catalogue : %d compétitions, %d matchs, %d classements → %s (%d Ko)",
                 len(leagues), len(events), len(tables), CATALOG, CATALOG.stat().st_size // 1024)
+    _write_widget(catalog, today)
     return catalog
+
+
+WIDGET = CATALOG.parent / "widget.json"
+
+
+def _write_widget(catalog: dict, today) -> None:
+    """Version légère pour le widget iPhone : les matchs d'équipes d'hier à J+7, noms et logos compris (le catalogue complet dépasse 512 Ko)."""
+    lo, hi = (today - timedelta(days=1)).isoformat(), (today + timedelta(days=7)).isoformat()
+    out = []
+    for e in catalog["events"]:
+        if not (lo <= e.get("day", "") <= hi) or not e.get("h") or not e.get("a"):
+            continue
+        L = catalog["leagues"].get(e["lg"]) or {}
+        teams = L.get("teams") or {}
+        side = lambda s: {"id": s["id"], "n": (teams.get(s["id"]) or {}).get("n", ""), "a": (teams.get(s["id"]) or {}).get("a", ""), "l": (teams.get(s["id"]) or {}).get("l", "")}
+        w = {"lg": e["lg"], "c": L.get("label", ""), "ko": e["ko"], "st": e.get("st", ""), "h": side(e["h"]), "a": side(e["a"]), "ch": (e.get("ch") or [])[:2]}
+        if e.get("eid"):
+            w["eid"] = e["eid"]
+        if e.get("hs") is not None:
+            w["hs"], w["as"] = e["hs"], e.get("as")
+        out.append(w)
+    with open(WIDGET, "w", encoding="utf-8") as f:
+        json.dump({"at": catalog["generated_at"], "events": out}, f, ensure_ascii=False, separators=(",", ":"))
+    logger.info("📱 Widget : %d matchs → %s (%d Ko)", len(out), WIDGET, WIDGET.stat().st_size // 1024)

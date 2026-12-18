@@ -32,9 +32,14 @@ _last_call = [0.0]
 MIN_INTERVAL = 1.0  # Wikipédia limite le débit (429 en rafale) : une requête par seconde
 
 
+_wiki_refusals = [0]
+
+
 def wiki_api(lang: str, params: dict) -> dict:
     """Appel poli à l'API Wikipédia : espacé d'une seconde, réessaie après un 429."""
-    for attempt in range(5):
+    if _wiki_refusals[0] >= 3:  # Wikipédia nous freine : on n'insiste plus jusqu'à la prochaine mise à jour
+        return {}
+    for attempt in range(3):
         wait = MIN_INTERVAL - (time.time() - _last_call[0])
         if wait > 0:
             time.sleep(wait)
@@ -46,9 +51,11 @@ def wiki_api(lang: str, params: dict) -> dict:
         finally:
             _last_call[0] = time.time()
         if resp.status_code == 429:
-            time.sleep(float(resp.headers.get("Retry-After") or 2 * 2 ** attempt))
+            # Plafonné : un Retry-After long ferait dépasser son temps à toute la mise à jour
+            time.sleep(min(float(resp.headers.get("Retry-After") or 2 * 2 ** attempt), 6))
             continue
         return resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+    _wiki_refusals[0] += 1
     logger.warning("Wikipédia : trop de requêtes, abandon (%s)", params.get("page"))
     return {}
 
@@ -221,15 +228,26 @@ FIS_FEED = "https://www.fis-ski.com/DB/services/public/icalendar-feed-fis-events
 _fis_cache: Dict[tuple, list] = {}
 
 
+def _get_text(url: str, params: Optional[dict] = None, limit: float = 30) -> str:
+    """Page entière en `limit` secondes au plus : certains sites (FIS, IBU) répondent au compte-gouttes
+    et le simple `timeout` de requests ne borne que l'attente entre deux morceaux."""
+    r = requests.get(url, params=params, headers={"User-Agent": "Mozilla/5.0"}, timeout=(6, 10), stream=True)
+    r.raise_for_status()
+    body, until = b"", time.time() + limit
+    for chunk in r.iter_content(65536):
+        body += chunk
+        if time.time() > until:
+            raise TimeoutError(f"{url} trop lent")
+    return body.decode(r.encoding or "utf-8", "replace")
+
+
 def _fis_feed(sector: str, season: int) -> list:
     """[{day, time, place, gender}] des courses de Coupe du monde à heure connue (heure de Paris)."""
     if (sector, season) not in _fis_cache:
         items = []
         try:
-            r = requests.get(FIS_FEED, params={"seasoncode": season, "sectorcode": sector, "categorycode": "WC"},
-                             headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
-            r.raise_for_status()
-            for ev in re.findall(r"BEGIN:VEVENT([\s\S]*?)END:VEVENT", r.text):
+            text = _get_text(FIS_FEED, {"seasoncode": season, "sectorcode": sector, "categorycode": "WC"})
+            for ev in re.findall(r"BEGIN:VEVENT([\s\S]*?)END:VEVENT", text):
                 m = re.search(r"DTSTART:(\d{8}T\d{6})Z", ev)
                 if not m:
                     continue
@@ -335,9 +353,7 @@ def _ibu_calendar() -> dict:
     """Page publique du calendrier de l'IBU (biathlonworld.com) : la première course de chaque étape,
     et le programme détaillé (heure de chaque course) de l'étape en cours."""
     try:
-        r = requests.get("https://www.biathlonworld.com/calendar", headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
-        r.raise_for_status()
-        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', r.text, re.S)
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', _get_text("https://www.biathlonworld.com/calendar"), re.S)
         data = json.loads(m.group(1)) if m else {}
     except Exception as e:
         logger.info("Calendrier IBU indisponible : %s", e)
